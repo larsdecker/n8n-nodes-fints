@@ -46,6 +46,7 @@ If the request fails with an error such as `9050`, configure your registered Pro
 
 ## Compatibility
 
+- Requires **Node.js 22** or later.
 - Tested with n8n versions **>= 0.150.0**.
 - Compatible with FinTS versions **1.1**, **2.2**, and **3.0**.
 - Supports optional FinTS **4.1** mode (experimental) and automatic protocol **Auto-Detect** via `fints-lib`.
@@ -155,7 +156,8 @@ Publishing from CI requires an npm automation token stored as the `NPM_TOKEN` re
 
 ## Version history
 
-- **Unreleased**: Add optional FinTS 4.1 protocol mode and `Auto-Detect` option via a single `fintsProtocol` parameter (`3.0` / `4.1` / `auto`); auto-detect probes 4.1 first and falls back to 3.0, with immediate PIN error propagation (no silent fallback on wrong PIN); add distinct `PinError`/`AuthenticationError` handling in the catch block for clearer user-facing error messages; bump `fints-lib` to `0.11.0`; add tests for protocol options and auth error types.
+- **0.16.0** (2026-12-27): **Breaking:** require Node.js 22 or later; **Breaking:** fail with a detailed error when no account can be read, instead of returning an empty result; support Sparda Bank app approval at connection start; use one FinTS 3.0 session for all accounts to avoid repeated push notifications; include all FinTS return codes in error messages; bump `fints-lib` to `0.12.0`.
+- **0.15.0** (2026-04-17): Add optional FinTS 4.1 protocol mode and `Auto-Detect` option via a single `fintsProtocol` parameter (`3.0` / `4.1` / `auto`); auto-detect probes 4.1 first and falls back to 3.0, with immediate PIN error propagation (no silent fallback on wrong PIN); add distinct `PinError`/`AuthenticationError` handling in the catch block for clearer user-facing error messages; bump `fints-lib` to `0.11.0`; add tests for protocol options and auth error types.
 - **0.14.0** (2026-04-15): Bump fints-lib dependency to 0.10.0;
 - **0.13.0** (2026-01-17): Add `Exclude IBANs/Account Numbers` filter to exclude specific accounts from results; add optional Firefly III field mapping nested under a `firefly` object; introduce debug mode with server-side logging and improved error handling; update tests and documentation; bump dependencies and fix CI/build issues.
 - **0.12.0** (2025-12-27): Update of Dependencies and Security Patches
