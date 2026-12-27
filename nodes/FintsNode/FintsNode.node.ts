@@ -479,6 +479,7 @@ async function executeWithDecoupledTan<T>(
  * Collects account summaries for all provided accounts by fetching their statements.
  * Errors for individual accounts are logged but don't stop processing of other accounts.
  * @param context - The execution context
+ * @param itemIndex - Index of the input item being processed, used to attribute errors
  * @param client - The FinTS client instance
  * @param accounts - Array of SEPA accounts to process
  * @param metadata - FinTS request metadata including date range
@@ -488,6 +489,7 @@ async function executeWithDecoupledTan<T>(
  */
 async function collectAccountSummaries(
 	context: IExecuteFunctions,
+	itemIndex: number,
 	client: PinTanClient | FinTS4Client,
 	accounts: SEPAAccount[],
 	metadata: ResolvedFintsRequestMetadata,
@@ -499,12 +501,14 @@ async function collectAccountSummaries(
 		throw new NodeOperationError(
 			context.getNode(),
 			'Unexpected internal state: FinTS 4.1 mode was selected but a FinTS 3.0 client was created. Please report this as a bug.',
+			{ itemIndex },
 		);
 	}
 	if (metadata.protocol === '3.0' && client instanceof FinTS4Client) {
 		throw new NodeOperationError(
 			context.getNode(),
 			'Unexpected internal state: FinTS 3.0 mode was selected but a FinTS 4.1 client was created. Please report this as a bug.',
+			{ itemIndex },
 		);
 	}
 
@@ -577,6 +581,7 @@ async function collectAccountSummaries(
 		throw new NodeOperationError(
 			context.getNode(),
 			`No account data could be retrieved. All accounts may have failed.\n\n${failures.join('\n')}`,
+			{ itemIndex },
 		);
 	}
 
@@ -1134,6 +1139,7 @@ export class FintsNode implements INodeType {
 				// statement fetches reuse the same authenticated session (no re-init per account).
 				const summaries = await collectAccountSummaries(
 					this,
+					itemIndex,
 					client,
 					filteredAccounts,
 					resolvedMetadata,
