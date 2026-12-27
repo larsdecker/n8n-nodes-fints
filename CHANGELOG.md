@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Dependencies
 
-- Bumped `fints-lib` from 0.13.0 → 0.14.0. See the [fints-lib release notes](https://github.com/larsdecker/fints/releases/tag/v.0.14.0).
+- Bumped `fints-lib` from 0.13.0 → 0.15.0. See the fints-lib release notes for [0.14.0](https://github.com/larsdecker/fints/releases/tag/v.0.14.0) and [0.15.0](https://github.com/larsdecker/fints/releases/tag/v.0.15.0).
 
 ---
 
