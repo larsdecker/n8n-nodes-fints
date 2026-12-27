@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-27
+
+### Added
+
+- Account statements in CAMT.052 format over FinTS 3.0, used automatically when a bank does not offer MT940.
+
+### Fixed
+
+- App approval (decoupled TAN): the status is now requested in the way the FinTS specification defines, and the waiting times set by the bank are read as seconds instead of milliseconds.
+- Message numbers now continue correctly after a TAN challenge or an error.
+- Statements that span several pages no longer cause an endless loop.
+- Umlauts in CAMT statements are now read correctly.
+- `BIC+`, `ABWE+` and `BREF+` fields in transaction descriptions are now parsed correctly.
+
+### Dependencies
+
+- Bumped `fints-lib` from 0.12.0 → 0.13.0. See the [fints-lib release notes](https://github.com/larsdecker/fints/releases/tag/v.0.13.0).
+
+---
+
 ## [0.16.0] - 2026-12-27
 
 ### Breaking changes
