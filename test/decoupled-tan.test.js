@@ -214,42 +214,6 @@ test('executeWithDecoupledTan re-throws non-decoupled TanRequiredError', async (
 });
 
 /**
- * Inline copy of withDecoupledTan for unit testing without needing to build.
- * Mirrors the logic in FintsNode.node.ts.
- */
-async function withDecoupledTan(dialog, fn, logCallback) {
-	try {
-		return await fn();
-	} catch (error) {
-		const isDecoupled =
-			error instanceof TanRequiredError &&
-			(error.isDecoupledTan() ||
-				(error.dialog?.tanMethods?.length > 0 &&
-					hasDecoupledTanMethod(error.dialog.tanMethods)));
-		if (isDecoupled) {
-			if (!error.isDecoupledTan()) {
-				error.decoupledTanState = DecoupledTanState.INITIATED;
-			}
-			logCallback?.(
-				`Decoupled TAN challenge (0030): "${error.challengeText}". Polling for app confirmation...`,
-			);
-			await dialog.handleDecoupledTan(
-				error.transactionReference,
-				error.challengeText,
-				(status) => {
-					logCallback?.(
-						`Decoupled TAN status: ${status.state} (attempt ${status.statusRequestCount})`,
-					);
-				},
-			);
-			logCallback?.('Decoupled TAN confirmed. Retrying request...');
-			return await fn();
-		}
-		throw error;
-	}
-}
-
-/**
  * Inline copy of initFinTs3Dialog for unit testing without needing to build.
  * Mirrors the logic in FintsNode.node.ts.
  */
@@ -309,73 +273,6 @@ async function initFinTs3Dialog(client, logCallback) {
 
 	return dialog;
 }
-
-// --- withDecoupledTan tests ---
-
-test('withDecoupledTan returns result when fn succeeds', async () => {
-	const dialog = { handleDecoupledTan: async () => {} };
-	const result = await withDecoupledTan(dialog, async () => 'ok');
-	assert.equal(result, 'ok');
-});
-
-test('withDecoupledTan re-throws non-TAN errors', async () => {
-	const dialog = { handleDecoupledTan: async () => {} };
-	await assert.rejects(
-		() =>
-			withDecoupledTan(dialog, async () => {
-				throw new Error('network');
-			}),
-		/network/,
-	);
-});
-
-test('withDecoupledTan polls and retries when fn throws decoupled TAN', async () => {
-	const tanError = makeDecoupledTanError();
-	const logs = [];
-	let pollCalled = false;
-	tanError.dialog.handleDecoupledTan = async () => {
-		pollCalled = true;
-	};
-
-	let callCount = 0;
-	const result = await withDecoupledTan(
-		tanError.dialog,
-		async () => {
-			callCount++;
-			if (callCount === 1) throw tanError;
-			return 'retried';
-		},
-		(msg) => logs.push(msg),
-	);
-
-	assert.equal(result, 'retried');
-	assert.ok(pollCalled, 'handleDecoupledTan should be called');
-	assert.equal(callCount, 2, 'fn should be called twice');
-	assert.ok(logs.some((l) => l.includes('Decoupled TAN challenge')));
-	assert.ok(logs.some((l) => l.includes('Retrying request')));
-});
-
-test('withDecoupledTan re-throws non-decoupled TanRequiredError', async () => {
-	const regularTanError = new TanRequiredError(
-		'TAN required',
-		'tx-ref',
-		'Enter TAN',
-		Buffer.alloc(0),
-		{ end: async () => {}, tanMethods: [] },
-	);
-	const dialog = { handleDecoupledTan: async () => {} };
-
-	await assert.rejects(
-		() =>
-			withDecoupledTan(dialog, async () => {
-				throw regularTanError;
-			}),
-		(err) => {
-			assert.strictEqual(err, regularTanError);
-			return true;
-		},
-	);
-});
 
 // --- initFinTs3Dialog tests ---
 

@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **The balance of an overdrawn account is now negative.** Previously it was returned without its sign, so 150 EUR overdrawn looked like a credit of 150 EUR. Workflows that worked around this need to be adjusted.
+
+### Fixed
+
+- Statements that need their own approval, e.g. those older than 90 days: the bank can ask for a TAN again, and after the approval in the app its answer is used directly. Previously the request was sent a second time, for which the bank could ask for yet another approval.
+
+### Dependencies
+
+- Bumped `fints-lib` from 0.13.0 → 0.14.0. See the [fints-lib release notes](https://github.com/larsdecker/fints/releases/tag/v.0.14.0).
+
+---
+
 ## [0.17.0] - 2026-12-27
 
 ### Added

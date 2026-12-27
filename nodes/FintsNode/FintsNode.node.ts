@@ -10,6 +10,8 @@ import {
 	FinTS4Client,
 	PinTanClient,
 	type Dialog,
+	type Request,
+	type Response,
 	type FinTS4ClientConfig,
 	type PinTanClientConfig,
 	type SEPAAccount,
@@ -22,8 +24,11 @@ import {
 	PinError,
 	AuthenticationError,
 	ResponseError,
+	HICAZ,
+	HIKAZ,
 	HIRMG,
 	HIRMS,
+	HISPA,
 } from 'fints-lib/';
 import { HITAN } from 'fints-lib/dist/segments/hitan';
 import banks from './banks.json';
@@ -322,7 +327,7 @@ async function initFinTs3Dialog(
 	const dialog = client.createDialog();
 	await dialog.sync();
 
-	let initResponse: import('fints-lib/').Response;
+	let initResponse: Response;
 	try {
 		initResponse = await dialog.init();
 	} catch (error) {
@@ -378,46 +383,65 @@ async function initFinTs3Dialog(
 }
 
 /**
- * Calls `fn` using an existing session dialog and transparently handles a decoupled TAN
- * challenge (return code 0030) if the server requires one for that specific request.
- * Unlike `executeWithDecoupledTan`, this function does not manage the dialog lifecycle —
- * the caller owns the dialog and is responsible for ending it.
+ * Whether the response to an approved request already contains its result. Code 3010 means
+ * that the bank processed the request but has no entries to report.
  */
-async function withDecoupledTan<T>(
-	dialog: Dialog,
-	fn: () => Promise<T>,
-	logCallback?: (msg: string) => void,
-): Promise<T> {
-	try {
-		return await fn();
-	} catch (error) {
-		if (error instanceof TanRequiredError) {
-			const isDecoupled =
-				error.isDecoupledTan() ||
-				(error.dialog?.tanMethods?.length > 0 &&
-					hasDecoupledTanMethod(error.dialog.tanMethods));
-			if (isDecoupled) {
-				if (!error.isDecoupledTan()) {
-					error.decoupledTanState = DecoupledTanState.INITIATED;
-				}
-				logCallback?.(
-					`Decoupled TAN challenge (0030): "${error.challengeText}". Polling for app confirmation...`,
-				);
-				await dialog.handleDecoupledTan(
-					error.transactionReference,
-					error.challengeText,
-					(status) => {
-						logCallback?.(
-							`Decoupled TAN status: ${status.state} (attempt ${status.statusRequestCount})`,
-						);
-					},
-				);
-				logCallback?.('Decoupled TAN confirmed. Retrying request...');
-				return await fn();
+function containsRequestResult(response: Response): boolean {
+	return (
+		response.returnValues().has('3010') ||
+		response.findSegments(HISPA).length > 0 ||
+		response.findSegments(HIKAZ).length > 0 ||
+		response.findSegments(HICAZ).length > 0
+	);
+}
+
+/**
+ * Wraps an existing session dialog so that `send()` transparently handles a decoupled TAN
+ * challenge (return code 0030 or 3955) for the accounts and statements requests.
+ *
+ * The bank delivers the result of the original request together with the confirmation, so that
+ * response is handed to fints-lib as the answer to the request. Sending the request again would
+ * be a new order, for which the bank may ask for another approval. It is only repeated if the
+ * bank confirmed the approval without delivering a result.
+ *
+ * All other access goes to the original dialog, which keeps track of the message numbers. The
+ * caller owns that dialog and is responsible for ending it.
+ */
+export function withDecoupledTan(dialog: Dialog, logCallback?: (msg: string) => void): Dialog {
+	const send = async (request: Request): Promise<Response> => {
+		try {
+			return await dialog.send(request);
+		} catch (error) {
+			if (
+				!(error instanceof TanRequiredError) ||
+				!(error.isDecoupledTan() || hasDecoupledTanMethod(dialog.tanMethods ?? []))
+			) {
+				throw error;
 			}
+			logCallback?.(
+				`Decoupled TAN challenge: "${error.challengeText}". Polling for app confirmation...`,
+			);
+			const response = await dialog.handleDecoupledTan(
+				error.transactionReference,
+				error.challengeText,
+				(status) => {
+					logCallback?.(
+						`Decoupled TAN status: ${status.state} (attempt ${status.statusRequestCount})`,
+					);
+				},
+			);
+			if (containsRequestResult(response)) {
+				logCallback?.('Decoupled TAN confirmed. Proceeding...');
+				return response;
+			}
+			logCallback?.('Decoupled TAN confirmed without a result. Repeating request...');
+			return await dialog.send(request);
 		}
-		throw error;
-	}
+	};
+
+	return new Proxy(dialog, {
+		get: (target, property) => (property === 'send' ? send : Reflect.get(target, property)),
+	});
 }
 
 /**
@@ -537,13 +561,14 @@ async function collectAccountSummaries(
 				if (existingDialog) {
 					// Reuse the authenticated session dialog — avoids a new sync+init per account
 					// which would trigger a new push notification on banks like Sparda.
-					statements = await withDecoupledTan(
-						existingDialog,
-						() => pinTanClient.statements(account, startDate, endDate, existingDialog),
-						(msg) => {
+					statements = await pinTanClient.statements(
+						account,
+						startDate,
+						endDate,
+						withDecoupledTan(existingDialog, (msg) => {
 							addDebugLog(msg);
 							context.logger.info(msg);
-						},
+						}),
 					);
 				} else {
 					statements = await executeWithDecoupledTan(
@@ -604,8 +629,14 @@ function toAccountSummary(
 ): AccountSummary {
 	// Use the most recent statement for balance information
 	const latest = statements[0];
-	const balance = latest?.closingBalance?.value ?? null;
-	const currency = latest?.closingBalance?.currency ?? null;
+	const closingBalance = latest?.closingBalance;
+	// The value itself is unsigned, only the debit/credit mark indicates an overdrawn account.
+	const balance = closingBalance
+		? closingBalance.isCredit || closingBalance.value === 0
+			? closingBalance.value
+			: -closingBalance.value
+		: null;
+	const currency = closingBalance?.currency ?? null;
 	const accountIdentifier = account.iban || account.accountNumber || null;
 	const transactions = latest
 		? mapTransactions(latest.transactions, accountIdentifier, includeFireflyFields)
@@ -1085,10 +1116,8 @@ export class FintsNode implements INodeType {
 					// standard 0030 at init time. Reusing the dialog for all subsequent
 					// accounts/statements requests avoids triggering multiple push notifications.
 					sessionDialog = await initFinTs3Dialog(pinTanClient, sessionLogCallback);
-					accounts = await withDecoupledTan(
-						sessionDialog,
-						() => pinTanClient.accounts(sessionDialog!),
-						sessionLogCallback,
+					accounts = await pinTanClient.accounts(
+						withDecoupledTan(sessionDialog, sessionLogCallback),
 					);
 				}
 
