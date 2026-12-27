@@ -156,6 +156,7 @@ Publishing from CI requires an npm automation token stored as the `NPM_TOKEN` re
 
 ## Version history
 
+- **0.17.0** (2026-12-27): Bump `fints-lib` to `0.13.0`: read CAMT.052 statements when a bank does not offer MT940; fix status polling for app approval, message numbering after TAN challenges, an endless loop with paged statements, and umlauts in CAMT statements.
 - **0.16.0** (2026-12-27): **Breaking:** require Node.js 22 or later; **Breaking:** fail with a detailed error when no account can be read, instead of returning an empty result; support Sparda Bank app approval at connection start; use one FinTS 3.0 session for all accounts to avoid repeated push notifications; include all FinTS return codes in error messages; bump `fints-lib` to `0.12.0`.
 - **0.15.0** (2026-04-17): Add optional FinTS 4.1 protocol mode and `Auto-Detect` option via a single `fintsProtocol` parameter (`3.0` / `4.1` / `auto`); auto-detect probes 4.1 first and falls back to 3.0, with immediate PIN error propagation (no silent fallback on wrong PIN); add distinct `PinError`/`AuthenticationError` handling in the catch block for clearer user-facing error messages; bump `fints-lib` to `0.11.0`; add tests for protocol options and auth error types.
 - **0.14.0** (2026-04-15): Bump fints-lib dependency to 0.10.0;
