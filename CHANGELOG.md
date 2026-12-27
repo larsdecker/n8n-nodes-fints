@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-27
+
+### Breaking changes
+
+- **Node.js 22 or later is now required.** Node.js 20 is no longer supported, because `n8n-workflow` now depends on a native module that needs Node.js 22.
+- **The node now fails when no account can be read.** If fetching statements fails for every account, the node stops with an error that lists the reason for each account. Previously it only logged a warning and returned an empty result, so workflows that continued with that empty result will now stop here.
+
+### Added
+
+- Sparda Bank support for banks that ask for app approval when the connection is opened (return code `3955`). The node waits for the approval before it sends further requests.
+
+### Changed
+
+- FinTS 3.0 now uses one session for all accounts and statements, so banks no longer send a separate push notification for each account.
+
+### Fixed
+
+- Error messages for failed statement requests now include all FinTS return codes sent by the bank, not only the first message.
+- When all accounts fail, the error now names the input item it belongs to, so n8n can attribute it correctly in workflows with several items.
+
+### Dependencies
+
+- Bumped `fints-lib` from 0.11.0 → 0.12.0.
+- Bumped `n8n-workflow` from 2.2.1 → 2.16.0 and `form-data` from 4.0.0 → 4.0.4 in the lockfile.
+- Bumped `typescript` from 5.9.3 → 6.0.3.
+- Bumped `@typescript-eslint/parser` from 8.58.2 → 8.72.0.
+- Bumped `prettier` from 3.8.2 → 3.9.10.
+
+---
+
 ## [0.15.0] - 2026-04-17
 
 ### Added
