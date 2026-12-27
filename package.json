@@ -16,7 +16,7 @@
     "url": "https://github.com/larsdecker/n8n-nodes-fints.git"
   },
   "engines": {
-    "node": ">=20.15"
+    "node": ">=22"
   },
   "main": "index.js",
   "scripts": {
