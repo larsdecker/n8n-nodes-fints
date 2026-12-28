@@ -14,7 +14,15 @@ npm install n8n-nodes-fints
 
 ## Operations
 
-- **Get Account Balance**: Retrieves the current balance and currency information for a specified bank account.
+All operations read the accounts of your login. Nothing is changed at the bank.
+
+- **Get Statements**: Balance and transactions of the accounts, optionally as one item per transaction.
+- **Get Balance**: Booked, pending and available balance without transactions.
+- **Get Many**: List of the accounts.
+- **Get Holdings**: Securities of the custody accounts.
+- **Get Standing Orders**: Standing orders of the accounts.
+
+Get Statements supports FinTS 3.0 and 4.1, the other operations use FinTS 3.0. Not every bank offers all of them. Values which the bank does not report are `null`.
 
 ## Credentials
 
@@ -27,6 +35,21 @@ The Bank Code (BLZ) and FinTS server URL are set via the node parameters or by c
 The available banks are defined in `nodes/FintsNode/banks.json`. To support additional institutions, add an entry with `value`, `displayName`, `blz`, and `fintsUrl` to this file and rebuild the project.
 
 Once you have these details, create new credentials in n8n under **Settings → API Credentials**, select **FinTS**, and enter the above information.
+
+### Volksbanken and other banks which are not listed
+
+Enable **Expert Mode** and enter the bank code and the FinTS URL of your bank. Volksbanken and Raiffeisenbanken use one of these two addresses, your bank can tell you which one:
+
+- `https://fints1.atruvia.de/cgi-bin/hbciservlet`
+- `https://fints2.atruvia.de/cgi-bin/hbciservlet`
+
+The addresses in the list were compared with the [bank list of hbci4java](https://github.com/hbci4j/hbci4java/blob/master/src/main/resources/blz.properties) in December 2026.
+
+## TAN Method and TAN Medium
+
+By default the node uses the first TAN method your bank allows. If the approval does not reach you, select another one with **TAN Method**. Some banks also need the name of your device, which you can select with **TAN Medium**.
+
+Opening one of the lists logs in to your bank with your credentials. You can also enter the number of the TAN method (e.g. `946`) and the name of the device manually.
 
 ## FinTS Product Registration ID
 
@@ -55,7 +78,7 @@ If the request fails with an error such as `9050`, configure your registered Pro
 
 1. **Add** the **FinTS** node to your workflow.
 2. **Select** the FinTS credentials you created.
-3. **Choose** the operation: **Get Account Balance**.
+3. **Choose** the operation, e.g. **Get Statements**.
 4. **Select** the **FinTS Protocol**:
    - **FinTS 3.0 (Stable)** for the established MT940-based flow (default, recommended).
    - **FinTS 4.1 (Experimental)** to use the newer XML-based flow.
@@ -75,6 +98,7 @@ If the request fails with an error such as `9050`, configure your registered Pro
 		"currency": "EUR",
 		"transactions": [
 			{
+				"id": "07810cc708e7c40bc36a540ee2f0b8ce",
 				"amount": 20,
 				"text": "Some payment",
 				"valueDate": "2025-06-03",
@@ -87,6 +111,29 @@ If the request fails with an error such as `9050`, configure your registered Pro
 	}
 ]
 ```
+
+### One Item per Transaction
+
+Set **Output** to **One Item per Transaction** to process transactions individually:
+
+```json
+[
+	{
+		"id": "07810cc708e7c40bc36a540ee2f0b8ce",
+		"account": "DEXXXXXXXXXX",
+		"bank": "23445561",
+		"amount": 20,
+		"text": "Some payment",
+		"valueDate": "2025-06-03",
+		"currency": "EUR",
+		"reference": "XYZ",
+		"isCredit": true,
+		"isExpense": false
+	}
+]
+```
+
+The `id` is calculated from the content of the transaction and stays the same in later executions. Use it with the **Remove Duplicates** node to process only new transactions. It changes if the bank changes the details of a transaction afterwards, or if you switch between FinTS 3.0 and 4.1.
 
 ### Firefly III Integration
 

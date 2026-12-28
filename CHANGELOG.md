@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **New operations:** Get Many (accounts), Get Balance, Get Holdings and Get Standing Orders. They use FinTS 3.0.
+- **One item per transaction:** the new option "Output" of Get Statements returns each transaction as an item of its own.
+- **ID for transactions:** each transaction has an `id`, which stays the same in later executions and can be used to detect duplicates.
+- **TAN method and TAN medium** can be selected. The available ones are loaded from the bank when the list is opened.
+- All branches of the Sparda and PSD banks can be selected.
+
+### Changed
+
+- Items are now linked to the input item they belong to.
+
+### Fixed
+
+- The addresses of DKB, Postbank, Consorsbank, HypoVereinsbank, apoBank, Targobank, LBBW, Landesbank Berlin (Berliner Sparkasse), Nord/LB, Deutsche Bank and Sparda-Bank West. Most of them did not exist.
+
+### Removed
+
+- BayernLB, DZ Bank, Helaba, KfW, NRW Bank, Santander, "PSD Bank" and "Volksbanken" can no longer be selected. Their addresses did not work. The PSD banks are listed individually, for Volksbanken see the README.
+
+---
+
 ## [0.19.0] - 2026-12-28
 
 ### Fixed
