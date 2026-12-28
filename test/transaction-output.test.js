@@ -35,6 +35,7 @@ async function run(t, statements, outputMode) {
 	t.mock.method(FinTS4Client.prototype, 'accounts', async () => [{ iban: 'DE1' }, { iban: 'DE2' }]);
 	t.mock.method(FinTS4Client.prototype, 'statements', async (account) => statements(account.iban));
 	const [items] = await new FintsNode().execute.call({
+		getExecutionId: () => 'test-execution',
 		getInputData: () => [{ json: {} }],
 		getNodeParameter: (name) => parameters[name],
 		getCredentials: async () => ({ userId: 'test-user', pin: 'test-pin' }),
@@ -110,5 +111,21 @@ test('the ID ignores the time of CAMT dates', () => {
 	assert.deepEqual(
 		createTransactionIds('DE1', [withTime('00:00:00')]),
 		createTransactionIds('DE1', [withTime('10:30:00')]),
+	);
+});
+
+test('isExpense is the opposite of isCredit, regardless of the value from fints-lib', async (t) => {
+	const transactions = [true, false].map((isCredit) => transaction({ isCredit }));
+	const items = await run(
+		t,
+		(iban) => (iban === 'DE1' ? [{ transactions }] : [{ transactions: [] }]),
+		'transaction',
+	);
+	assert.deepEqual(
+		items.map(({ isCredit, isExpense }) => [isCredit, isExpense]),
+		[
+			[true, false],
+			[false, true],
+		],
 	);
 });

@@ -13,14 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One item per transaction:** the new option "Output" of Get Statements returns each transaction as an item of its own.
 - **ID for transactions:** each transaction has an `id`, which stays the same in later executions and can be used to detect duplicates.
 - **TAN method and TAN medium** can be selected. The available ones are loaded from the bank when the list is opened.
+- **AI agents:** the node can be connected to an AI Agent as a tool. It only offers operations that read. The model cannot choose the bank or the server address, as the PIN is sent there.
 - All branches of the Sparda and PSD banks can be selected.
 
 ### Changed
 
 - Items are now linked to the input item they belong to.
+- After the bank rejected a login, e.g. because of a wrong PIN, it is not repeated in the same execution, as the bank may lock the access after several attempts.
 
 ### Fixed
 
+- `isExpense` is the opposite of `isCredit` with FinTS 3.0 as well. Previously it was also `true` for most incoming payments.
 - The addresses of DKB, Postbank, Consorsbank, HypoVereinsbank, apoBank, Targobank, LBBW, Landesbank Berlin (Berliner Sparkasse), Nord/LB, Deutsche Bank and Sparda-Bank West. Most of them did not exist.
 
 ### Removed

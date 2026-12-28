@@ -31,6 +31,7 @@ function createContext(parameters) {
 	const noop = () => {};
 	const values = { ...defaults, ...parameters };
 	return {
+		getExecutionId: () => 'test-execution',
 		getInputData: () => [{ json: {} }],
 		// Like n8n, fail for parameters that are neither set nor have a fallback.
 		getNodeParameter: (name, _index, fallback) => {

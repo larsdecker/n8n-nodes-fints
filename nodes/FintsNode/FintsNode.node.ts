@@ -64,6 +64,18 @@ const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 // Bank code (BLZ) must be exactly 8 digits
 const BLZ_PATTERN = /^\d{8}$/;
 
+// Return codes for a wrong PIN (9340, 9942) and a locked access (9910, 9930, 9931)
+const LOGIN_REJECTED_CODES = new Set(['9340', '9910', '9930', '9931', '9942']);
+
+// Logins the bank rejected, by execution. An AI agent or "Retry On Fail" would otherwise repeat
+// the login with the same wrong PIN until the bank locks the access.
+const rejectedLogins = new Set<string>();
+const MAX_REJECTED_LOGINS = 1000;
+
+// Parameters which decide where the PIN is sent to
+const CONNECTION_PARAMETERS = { bank: 'Select Bank', fintsUrl: 'FinTS Server URL' };
+const FROM_AI_PATTERN = /\$fromAI\s*\(/i;
+
 // Offered by earlier versions, although there is no server for them to connect to
 const UNAVAILABLE_BANKS = [
 	'BayernLB',
@@ -164,6 +176,24 @@ function buildClientConfig(
 }
 
 /**
+ * Prevents that an AI agent chooses the server which receives the PIN, as the agent could be
+ * manipulated by the content it reads, e.g. by the text of a transaction.
+ */
+function assertConnectionNotSetByAi(context: IExecuteFunctions, itemIndex: number): void {
+	const node = context.getNode();
+	for (const [name, displayName] of Object.entries(CONNECTION_PARAMETERS)) {
+		const value = node.parameters?.[name];
+		if (typeof value === 'string' && FROM_AI_PATTERN.test(value)) {
+			throw new NodeOperationError(
+				node,
+				`"${displayName}" must not be set by the AI model, because your PIN is sent to this address. Enter a fixed value.`,
+				{ itemIndex },
+			);
+		}
+	}
+}
+
+/**
  * Builds the metadata required for a FinTS request, including client configuration and date range.
  * @param context - The execution context
  * @param itemIndex - The index of the current item being processed
@@ -175,6 +205,7 @@ async function buildFintsRequestMetadata(
 	itemIndex: number,
 	operation: Operation,
 ): Promise<FintsRequestMetadata> {
+	assertConnectionNotSetByAi(context, itemIndex);
 	const credentials = await context.getCredentials<FintsCredentialData>('fintsApi', itemIndex);
 	const config = buildClientConfig(
 		context,
@@ -360,17 +391,37 @@ function hasDecoupledTanMethod(tanMethods: TanMethod[]): boolean {
 	return tanMethods.some((m) => m.decoupledMaxStatusRequests !== undefined || m.tanProcess === '2');
 }
 
+function getReturnValues(response: Response) {
+	return [...response.findSegments(HIRMG), ...response.findSegments(HIRMS)].flatMap((segment) =>
+		Array.from(segment.returnValues.values()),
+	);
+}
+
+/** Whether the bank refused the login, e.g. because of a wrong PIN or a locked access. */
+function isLoginRejected(error: unknown): boolean {
+	if (error instanceof PinError || error instanceof AuthenticationError) {
+		return true;
+	}
+	const codes =
+		error instanceof ResponseError
+			? getReturnValues(error.response).map(({ code }) => code)
+			: [(error as { code?: unknown } | undefined)?.code];
+	return codes.some((code) => LOGIN_REJECTED_CODES.has(String(code)));
+}
+
+function rememberRejectedLogin(login: string): void {
+	rejectedLogins.add(login);
+	if (rejectedLogins.size > MAX_REJECTED_LOGINS) {
+		const [oldest] = rejectedLogins;
+		rejectedLogins.delete(oldest);
+	}
+}
+
 export function formatFinTSError(error: unknown): string {
 	if (error instanceof ResponseError) {
-		const response = error.response;
-		const returnValues = [
-			...response
-				.findSegments(HIRMG)
-				.flatMap((segment) => Array.from(segment.returnValues.values())),
-			...response
-				.findSegments(HIRMS)
-				.flatMap((segment) => Array.from(segment.returnValues.values())),
-		].map(({ code, message }) => `[${code}] ${message}`);
+		const returnValues = getReturnValues(error.response).map(
+			({ code, message }) => `[${code}] ${message}`,
+		);
 		if (returnValues.length > 0) {
 			return returnValues.join('; ');
 		}
@@ -921,7 +972,8 @@ function mapTransactions(
 			text,
 			reference: transaction.bankReference,
 			isCredit: transaction.isCredit,
-			isExpense: transaction.isExpense,
+			// The value of fints-lib depends on the booking code and is also true for incoming payments.
+			isExpense: !transaction.isCredit,
 		};
 
 		// Only include Firefly III fields if requested
@@ -1002,13 +1054,15 @@ export class FintsNode implements INodeType {
 		defaults: {
 			name: 'FinTS Account Balance',
 		},
-		description: 'Retrieves the account balance for all accounts via FinTS/HBCI',
+		description:
+			'Reads balances, transactions, holdings and standing orders of German bank accounts via FinTS/HBCI',
 		displayName: 'FinTS Account Balance',
 		icon: 'file:fintsNodeLogo.svg',
 		group: ['transform'],
 		inputs: [NodeConnectionTypes.Main],
 		name: 'fintsNode',
 		outputs: [NodeConnectionTypes.Main],
+		usableAsTool: true,
 		properties: [
 			{
 				displayName: 'Resource',
@@ -1038,32 +1092,32 @@ export class FintsNode implements INodeType {
 					{
 						name: 'Get Balance',
 						value: 'getBalance',
-						action: 'Get balance',
+						action: 'Get the balance of bank accounts',
 						description:
 							'Retrieve the booked, pending and available balance of the accounts without transactions',
 					},
 					{
 						name: 'Get Holdings',
 						value: 'getHoldings',
-						action: 'Get holdings',
+						action: 'Get the holdings of custody accounts',
 						description: 'Retrieve the securities of the custody accounts',
 					},
 					{
 						name: 'Get Many',
 						value: 'getAll',
-						action: 'Get many accounts',
+						action: 'Get many bank accounts',
 						description: 'Retrieve the list of accounts without balances and transactions',
 					},
 					{
 						name: 'Get Standing Orders',
 						value: 'getStandingOrders',
-						action: 'Get standing orders',
+						action: 'Get the standing orders of bank accounts',
 						description: 'Retrieve the standing orders of the accounts',
 					},
 					{
 						name: 'Get Statements',
 						value: 'getStatements',
-						action: 'Get statements',
+						action: 'Get the balance and transactions of bank accounts',
 						description:
 							'Retrieve balances and recent transactions for the connected FinTS accounts',
 					},
@@ -1396,6 +1450,7 @@ export class FintsNode implements INodeType {
 			// triggering a new push notification per request (e.g. Sparda Bank). Declared outside
 			// the try block so it can be ended in the finally clause even when an error occurs.
 			let sessionDialog: Dialog | undefined;
+			let login: string | undefined;
 
 			// Helper function to add debug logs only when debug mode is enabled
 			const addDebugLog = (message: string): void => {
@@ -1413,6 +1468,17 @@ export class FintsNode implements INodeType {
 				const operation = (this.getNodeParameter('operation', itemIndex, 'getStatements') ||
 					'getStatements') as Operation;
 				const metadata = await buildFintsRequestMetadata(this, itemIndex, operation);
+				const executionId = this.getExecutionId();
+				if (executionId) {
+					login = [executionId, metadata.bankCode, metadata.config.name].join('|');
+					if (rejectedLogins.has(login)) {
+						throw new NodeOperationError(
+							this.getNode(),
+							'The bank already rejected the login in this execution. It was not repeated, because the bank may lock your access after several attempts. Do not try again, but check the FinTS credentials.',
+							{ itemIndex },
+						);
+					}
+				}
 				const includeFireflyFields =
 					(this.getNodeParameter('includeFireflyFields', itemIndex, false) as boolean) || false;
 				const outputMode = (this.getNodeParameter('outputMode', itemIndex, 'account') ||
@@ -1616,6 +1682,10 @@ export class FintsNode implements INodeType {
 
 				returnData.push(...outputItems);
 			} catch (error) {
+				if (login && isLoginRejected(error)) {
+					rememberRejectedLogin(login);
+				}
+
 				if (error instanceof NodeOperationError) {
 					// Already a well-formatted error, just add debug logs if available
 					if (debugMode && debugLogs.length > 0) {
@@ -1673,6 +1743,11 @@ export class FintsNode implements INodeType {
 					});
 				}
 			}
+		}
+
+		// An AI agent would otherwise receive an empty text and could mistake it for a failure.
+		if (returnData.length === 0 && this.getNode().type?.endsWith('Tool')) {
+			return [[{ json: { message: 'No entries found' }, pairedItem: { item: 0 } }]];
 		}
 
 		return [returnData];

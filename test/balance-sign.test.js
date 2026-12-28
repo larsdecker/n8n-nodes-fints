@@ -22,6 +22,7 @@ async function getBalance(t, statements) {
 	t.mock.method(FinTS4Client.prototype, 'accounts', async () => [{ iban: 'DE00TEST' }]);
 	t.mock.method(FinTS4Client.prototype, 'statements', async () => statements);
 	const [[item]] = await new FintsNode().execute.call({
+		getExecutionId: () => 'test-execution',
 		getInputData: () => [{ json: {} }],
 		getNodeParameter: (name) => parameters[name],
 		getCredentials: async () => ({ userId: 'test-user', pin: 'test-pin' }),

@@ -135,6 +135,25 @@ Set **Output** to **One Item per Transaction** to process transactions individua
 
 The `id` is calculated from the content of the transaction and stays the same in later executions. Use it with the **Remove Duplicates** node to process only new transactions. It changes if the bank changes the details of a transaction afterwards, or if you switch between FinTS 3.0 and 4.1.
 
+### Use with AI Agents
+
+Connect the node to the **Tool** input of an **AI Agent** to answer questions like "What is my balance?" or "How much did I spend on groceries last week?". All operations only read, the agent cannot transfer money.
+
+1. Add one **FinTS Account Balance Tool** for each operation the agent may use, e.g. one for **Get Balance** and one for **Get Statements**.
+2. Select the credentials and the bank as usual. The model must not set **Select Bank** and **FinTS Server URL**, because your PIN is sent to this address. It never receives the PIN itself.
+3. For **Get Statements**, let the model set **Start Date** and **End Date**, using the button next to the field or an expression:
+
+   ```
+   {{ $fromAI('startDate', 'First booking day, format YYYY-MM-DD', 'string') }}
+   ```
+
+Please note:
+
+- The account data is sent to the provider of the language model. Use a local model if you do not want that, and **Exclude IBANs/Account Numbers** for accounts the agent must not see.
+- Texts of transactions are written by other people and could contain instructions for the agent. Be careful when you combine this node with tools which send messages or change data.
+- Each call logs in to your bank. If your bank requires an approval in the app, the agent waits for it.
+- A login rejected by the bank is not repeated in the same execution, so that the agent does not lock your access.
+
 ### Firefly III Integration
 
 When you enable the **Include Firefly III Fields** option, each transaction will include an additional nested `firefly` object with fields specifically mapped for [Firefly III](https://www.firefly-iii.org/) compatibility:
