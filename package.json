@@ -46,7 +46,7 @@
     "eslint-plugin-n8n-nodes-base": "^1.16.4",
     "gulp": "^5.0.1",
     "prettier": "^3.7.4",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "fints-lib": "0.15.0"
