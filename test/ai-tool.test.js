@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PinError, PinTanClient } from 'fints-lib';
+import { FinTS4Client, FinTS4ResponseError, PinError, PinTanClient } from 'fints-lib';
 import { FintsNode } from '../dist/nodes/FintsNode/FintsNode.node.js';
 
 const parameters = {
@@ -65,6 +65,20 @@ test('a rejected login is not repeated in the same execution', async (t) => {
 	await assert.rejects(run({ executionId: '1', userId: 'other' }), /Incorrect PIN/);
 	await assert.rejects(run({ executionId: '2' }), /Incorrect PIN/);
 	assert.equal(bank.logins, 3);
+});
+
+test('a rejected login is not repeated with FinTS 4.1 either', async (t) => {
+	let logins = 0;
+	t.mock.method(FinTS4Client.prototype, 'accounts', async () => {
+		logins++;
+		throw new FinTS4ResponseError({
+			returnValues: [{ code: '9942', message: 'PIN wrong', isError: true }],
+		});
+	});
+	const rawParameters = { operation: 'getStatements', fintsProtocol: '4.1' };
+	await assert.rejects(run({ executionId: '6', rawParameters }), /9942/);
+	await assert.rejects(run({ executionId: '6', rawParameters }), /already rejected the login/);
+	assert.equal(logins, 1);
 });
 
 test('a login that failed for another reason can be repeated', async (t) => {

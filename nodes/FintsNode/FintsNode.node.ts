@@ -10,6 +10,7 @@ import type {
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import {
 	FinTS4Client,
+	FinTS4ResponseError,
 	PinTanClient,
 	type Dialog,
 	type Request,
@@ -238,7 +239,6 @@ function createFinTS4ClientConfig(config: PinTanClientConfig): FinTS4ClientConfi
 		timeout: config.timeout,
 		maxRetries: config.maxRetries,
 		retryDelay: config.retryDelay,
-		preferredHbciVersion: '4.1',
 	};
 }
 
@@ -405,7 +405,9 @@ function isLoginRejected(error: unknown): boolean {
 	const codes =
 		error instanceof ResponseError
 			? getReturnValues(error.response).map(({ code }) => code)
-			: [(error as { code?: unknown } | undefined)?.code];
+			: error instanceof FinTS4ResponseError
+				? error.errors.map(({ code }) => code)
+				: [(error as { code?: unknown } | undefined)?.code];
 	return codes.some((code) => LOGIN_REJECTED_CODES.has(String(code)));
 }
 
@@ -972,7 +974,6 @@ function mapTransactions(
 			text,
 			reference: transaction.bankReference,
 			isCredit: transaction.isCredit,
-			// The value of fints-lib depends on the booking code and is also true for incoming payments.
 			isExpense: !transaction.isCredit,
 		};
 

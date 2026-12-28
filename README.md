@@ -82,7 +82,7 @@ If the request fails with an error such as `9050`, configure your registered Pro
 4. **Select** the **FinTS Protocol**:
    - **FinTS 3.0 (Stable)** for the established MT940-based flow (default, recommended).
    - **FinTS 4.1 (Experimental)** to use the newer XML-based flow.
-   - **Auto-Detect (Prefers 4.1, Falls Back to 3.0)** — the node probes whether your bank supports FinTS 4.1 and automatically uses it if available, otherwise falls back to FinTS 3.0. If your PIN is incorrect the node reports it immediately without attempting the 3.0 fallback.
+   - **Auto-Detect (Prefers 4.1, Falls Back to 3.0)** — the node probes whether your bank supports FinTS 4.1 and automatically uses it if available, otherwise falls back to FinTS 3.0. If your PIN is incorrect the node reports it immediately without attempting the 3.0 fallback. FinTS 4.1 has not been tested with a real bank and does not support logins that need a TAN or an approval in the app. Select FinTS 3.0 if problems occur.
 5. **Configure** the remaining parameters. The node automatically retrieves all accounts linked to your login.
 6. **Optionally**, set **Start Date** and **End Date** to limit the booking range. If left empty, the node fetches statements from the last 14 days up to today.
 7. **Optionally**, enable **Include Firefly III Fields** to add a nested `firefly` object with fields compatible with Firefly III personal finance software.
@@ -222,7 +222,7 @@ Publishing from CI requires an npm automation token stored as the `NPM_TOKEN` re
 
 ## Version history
 
-- **0.19.0** (2026-12-28): Return the transactions of all statements instead of only the first one, and the balance with the latest date; read all booking days of CAMT statements; no longer send the TAN method as TAN medium; do not follow redirects of the bank server; bump `fints-lib` to `0.17.0`.
+- **0.20.0** (2026-12-28): Add operations for accounts, balances, holdings and standing orders; allow AI agents to use the node as a tool; select the TAN method and medium; return one item per transaction if selected, each with a stable `id`; return the transactions of all statements instead of only the first one; correct the sign of reversals and `isExpense`; correct the addresses of several banks and remove those that did not work; do not repeat a rejected login; do not follow redirects of the bank server; bump `fints-lib` to `0.18.0`.
 - **0.18.0** (2026-12-27): **Breaking:** return a negative balance for overdrawn accounts; let the bank ask for a TAN when statements are fetched and use its answer directly after the approval in the app instead of sending the request again; bump `fints-lib` to `0.15.0`.
 - **0.17.0** (2026-12-27): Bump `fints-lib` to `0.13.0`: read CAMT.052 statements when a bank does not offer MT940; fix status polling for app approval, message numbering after TAN challenges, an endless loop with paged statements, and umlauts in CAMT statements.
 - **0.16.0** (2026-12-27): **Breaking:** require Node.js 22 or later; **Breaking:** fail with a detailed error when no account can be read, instead of returning an empty result; support Sparda Bank app approval at connection start; use one FinTS 3.0 session for all accounts to avoid repeated push notifications; include all FinTS return codes in error messages; bump `fints-lib` to `0.12.0`.
