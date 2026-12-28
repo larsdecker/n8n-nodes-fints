@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-28
+
+### Fixed
+
+- **Transactions of all statements are returned.** Many banks, e.g. Volksbanken, send one statement per booking day. Previously only the transactions of the first one were returned, so workflows may now receive more transactions than before.
+- The balance is taken from the statement with the latest date instead of the first one.
+- CAMT statements contain all booking days, and a broken document causes an error instead of looking like an empty account.
+- The name of the TAN method is no longer sent as the name of the TAN medium, which some banks rejected.
+
+### Security
+
+- Redirects of the bank server are no longer followed, as the PIN could be sent to a different address. If a redirect occurs, the error names the new address. Check it and update the FinTS server URL.
+
+### Dependencies
+
+- Bumped `fints-lib` from 0.15.0 → 0.17.0. See the fints-lib release notes for [0.16.0](https://github.com/larsdecker/fints/releases/tag/v.0.16.0) and [0.17.0](https://github.com/larsdecker/fints/releases/tag/v.0.17.0).
+
+---
+
 ## [0.18.0] - 2026-12-27
 
 ### Breaking changes

@@ -614,6 +614,21 @@ async function collectAccountSummaries(
 }
 
 /**
+ * Finds the closing balance with the latest date. Banks do not agree on the order of the
+ * statements. For several statements of the same day the last one is used.
+ */
+function findLatestClosingBalance(statements: Statement[]): Statement['closingBalance'] | undefined {
+	return statements
+		.map((statement) => statement.closingBalance)
+		.filter((balance) => balance !== undefined && balance !== null)
+		.reduce<Statement['closingBalance'] | undefined>(
+			(latest, balance) =>
+				!latest || (balance.date ?? '') >= (latest.date ?? '') ? balance : latest,
+			undefined,
+		);
+}
+
+/**
  * Converts a SEPA account and its statements into a standardized account summary.
  * @param account - The SEPA account information
  * @param statements - Array of account statements
@@ -627,9 +642,7 @@ function toAccountSummary(
 	bankCode: string,
 	includeFireflyFields: boolean,
 ): AccountSummary {
-	// Use the most recent statement for balance information
-	const latest = statements[0];
-	const closingBalance = latest?.closingBalance;
+	const closingBalance = findLatestClosingBalance(statements);
 	// The value itself is unsigned, only the debit/credit mark indicates an overdrawn account.
 	const balance = closingBalance
 		? closingBalance.isCredit || closingBalance.value === 0
@@ -638,9 +651,12 @@ function toAccountSummary(
 		: null;
 	const currency = closingBalance?.currency ?? null;
 	const accountIdentifier = account.iban || account.accountNumber || null;
-	const transactions = latest
-		? mapTransactions(latest.transactions, accountIdentifier, includeFireflyFields)
-		: [];
+	// Many banks send one statement per booking day, so the transactions of all of them are needed.
+	const transactions = mapTransactions(
+		statements.flatMap((statement) => statement.transactions),
+		accountIdentifier,
+		includeFireflyFields,
+	);
 
 	return {
 		account: accountIdentifier,

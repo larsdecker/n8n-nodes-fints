@@ -156,6 +156,7 @@ Publishing from CI requires an npm automation token stored as the `NPM_TOKEN` re
 
 ## Version history
 
+- **0.19.0** (2026-12-28): Return the transactions of all statements instead of only the first one, and the balance with the latest date; read all booking days of CAMT statements; no longer send the TAN method as TAN medium; do not follow redirects of the bank server; bump `fints-lib` to `0.17.0`.
 - **0.18.0** (2026-12-27): **Breaking:** return a negative balance for overdrawn accounts; let the bank ask for a TAN when statements are fetched and use its answer directly after the approval in the app instead of sending the request again; bump `fints-lib` to `0.15.0`.
 - **0.17.0** (2026-12-27): Bump `fints-lib` to `0.13.0`: read CAMT.052 statements when a bank does not offer MT940; fix status polling for app approval, message numbering after TAN challenges, an endless loop with paged statements, and umlauts in CAMT statements.
 - **0.16.0** (2026-12-27): **Breaking:** require Node.js 22 or later; **Breaking:** fail with a detailed error when no account can be read, instead of returning an empty result; support Sparda Bank app approval at connection start; use one FinTS 3.0 session for all accounts to avoid repeated push notifications; include all FinTS return codes in error messages; bump `fints-lib` to `0.12.0`.

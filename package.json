@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-fints",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "FinTS Node - Access and fetch balance information from German bank accounts via FinTS/HBCI protocol",
   "keywords": [
     "n8n-community-node-package"
@@ -49,7 +49,7 @@
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "fints-lib": "0.15.0"
+    "fints-lib": "0.17.0"
   },
   "peerDependencies": {
     "n8n-workflow": "^2.2.1"
