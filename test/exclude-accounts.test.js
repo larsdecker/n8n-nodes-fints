@@ -23,10 +23,10 @@ test('FintsNode has excludeAccounts parameter with correct properties', () => {
 		['account'],
 		'Should show when resource is account',
 	);
-	assert.deepEqual(
+	assert.equal(
 		excludeAccountsProp.displayOptions.show.operation,
-		['getStatements'],
-		'Should show when operation is getStatements',
+		undefined,
+		'Should show for every operation',
 	);
 });
 

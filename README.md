@@ -14,7 +14,15 @@ npm install n8n-nodes-fints
 
 ## Operations
 
-- **Get Account Balance**: Retrieves the current balance and currency information for a specified bank account.
+All operations read the accounts of your login. Nothing is changed at the bank.
+
+- **Get Statements**: Balance and transactions of the accounts, optionally as one item per transaction.
+- **Get Balance**: Booked, pending and available balance without transactions.
+- **Get Many**: List of the accounts.
+- **Get Holdings**: Securities of the custody accounts.
+- **Get Standing Orders**: Standing orders of the accounts.
+
+Get Statements supports FinTS 3.0 and 4.1, the other operations use FinTS 3.0. Not every bank offers all of them. Values which the bank does not report are `null`.
 
 ## Credentials
 
@@ -27,6 +35,21 @@ The Bank Code (BLZ) and FinTS server URL are set via the node parameters or by c
 The available banks are defined in `nodes/FintsNode/banks.json`. To support additional institutions, add an entry with `value`, `displayName`, `blz`, and `fintsUrl` to this file and rebuild the project.
 
 Once you have these details, create new credentials in n8n under **Settings → API Credentials**, select **FinTS**, and enter the above information.
+
+### Volksbanken and other banks which are not listed
+
+Enable **Expert Mode** and enter the bank code and the FinTS URL of your bank. Volksbanken and Raiffeisenbanken use one of these two addresses, your bank can tell you which one:
+
+- `https://fints1.atruvia.de/cgi-bin/hbciservlet`
+- `https://fints2.atruvia.de/cgi-bin/hbciservlet`
+
+The addresses in the list were compared with the [bank list of hbci4java](https://github.com/hbci4j/hbci4java/blob/master/src/main/resources/blz.properties) in December 2026.
+
+## TAN Method and TAN Medium
+
+By default the node uses the first TAN method your bank allows. If the approval does not reach you, select another one with **TAN Method**. Some banks also need the name of your device, which you can select with **TAN Medium**.
+
+Opening one of the lists logs in to your bank with your credentials. You can also enter the number of the TAN method (e.g. `946`) and the name of the device manually.
 
 ## FinTS Product Registration ID
 
@@ -55,11 +78,11 @@ If the request fails with an error such as `9050`, configure your registered Pro
 
 1. **Add** the **FinTS** node to your workflow.
 2. **Select** the FinTS credentials you created.
-3. **Choose** the operation: **Get Account Balance**.
+3. **Choose** the operation, e.g. **Get Statements**.
 4. **Select** the **FinTS Protocol**:
    - **FinTS 3.0 (Stable)** for the established MT940-based flow (default, recommended).
    - **FinTS 4.1 (Experimental)** to use the newer XML-based flow.
-   - **Auto-Detect (Prefers 4.1, Falls Back to 3.0)** — the node probes whether your bank supports FinTS 4.1 and automatically uses it if available, otherwise falls back to FinTS 3.0. If your PIN is incorrect the node reports it immediately without attempting the 3.0 fallback.
+   - **Auto-Detect (Prefers 4.1, Falls Back to 3.0)** — the node probes whether your bank supports FinTS 4.1 and automatically uses it if available, otherwise falls back to FinTS 3.0. If your PIN is incorrect the node reports it immediately without attempting the 3.0 fallback. FinTS 4.1 has not been tested with a real bank and does not support logins that need a TAN or an approval in the app. Select FinTS 3.0 if problems occur.
 5. **Configure** the remaining parameters. The node automatically retrieves all accounts linked to your login.
 6. **Optionally**, set **Start Date** and **End Date** to limit the booking range. If left empty, the node fetches statements from the last 14 days up to today.
 7. **Optionally**, enable **Include Firefly III Fields** to add a nested `firefly` object with fields compatible with Firefly III personal finance software.
@@ -75,6 +98,7 @@ If the request fails with an error such as `9050`, configure your registered Pro
 		"currency": "EUR",
 		"transactions": [
 			{
+				"id": "07810cc708e7c40bc36a540ee2f0b8ce",
 				"amount": 20,
 				"text": "Some payment",
 				"valueDate": "2025-06-03",
@@ -87,6 +111,48 @@ If the request fails with an error such as `9050`, configure your registered Pro
 	}
 ]
 ```
+
+### One Item per Transaction
+
+Set **Output** to **One Item per Transaction** to process transactions individually:
+
+```json
+[
+	{
+		"id": "07810cc708e7c40bc36a540ee2f0b8ce",
+		"account": "DEXXXXXXXXXX",
+		"bank": "23445561",
+		"amount": 20,
+		"text": "Some payment",
+		"valueDate": "2025-06-03",
+		"currency": "EUR",
+		"reference": "XYZ",
+		"isCredit": true,
+		"isExpense": false
+	}
+]
+```
+
+The `id` is calculated from the content of the transaction and stays the same in later executions. Use it with the **Remove Duplicates** node to process only new transactions. It changes if the bank changes the details of a transaction afterwards, or if you switch between FinTS 3.0 and 4.1.
+
+### Use with AI Agents
+
+Connect the node to the **Tool** input of an **AI Agent** to answer questions like "What is my balance?" or "How much did I spend on groceries last week?". All operations only read, the agent cannot transfer money.
+
+1. Add one **FinTS Account Balance Tool** for each operation the agent may use, e.g. one for **Get Balance** and one for **Get Statements**.
+2. Select the credentials and the bank as usual. The model must not set **Select Bank** and **FinTS Server URL**, because your PIN is sent to this address. It never receives the PIN itself.
+3. For **Get Statements**, let the model set **Start Date** and **End Date**, using the button next to the field or an expression:
+
+   ```
+   {{ $fromAI('startDate', 'First booking day, format YYYY-MM-DD', 'string') }}
+   ```
+
+Please note:
+
+- The account data is sent to the provider of the language model. Use a local model if you do not want that, and **Exclude IBANs/Account Numbers** for accounts the agent must not see.
+- Texts of transactions are written by other people and could contain instructions for the agent. Be careful when you combine this node with tools which send messages or change data.
+- Each call logs in to your bank. If your bank requires an approval in the app, the agent waits for it.
+- A login rejected by the bank is not repeated in the same execution, so that the agent does not lock your access.
 
 ### Firefly III Integration
 
@@ -156,6 +222,7 @@ Publishing from CI requires an npm automation token stored as the `NPM_TOKEN` re
 
 ## Version history
 
+- **0.20.0** (2026-12-29): Add operations for accounts, balances, holdings and standing orders; allow AI agents to use the node as a tool; select the TAN method and medium; return one item per transaction if selected, each with a stable `id`; return the transactions of all statements instead of only the first one; correct the sign of reversals and `isExpense`; correct the addresses of several banks and remove those that did not work; do not repeat a rejected login; do not follow redirects of the bank server; bump `fints-lib` to `0.18.0`.
 - **0.18.0** (2026-12-27): **Breaking:** return a negative balance for overdrawn accounts; let the bank ask for a TAN when statements are fetched and use its answer directly after the approval in the app instead of sending the request again; bump `fints-lib` to `0.15.0`.
 - **0.17.0** (2026-12-27): Bump `fints-lib` to `0.13.0`: read CAMT.052 statements when a bank does not offer MT940; fix status polling for app approval, message numbering after TAN challenges, an endless loop with paged statements, and umlauts in CAMT statements.
 - **0.16.0** (2026-12-27): **Breaking:** require Node.js 22 or later; **Breaking:** fail with a detailed error when no account can be read, instead of returning an empty result; support Sparda Bank app approval at connection start; use one FinTS 3.0 session for all accounts to avoid repeated push notifications; include all FinTS return codes in error messages; bump `fints-lib` to `0.12.0`.

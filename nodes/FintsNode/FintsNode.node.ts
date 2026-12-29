@@ -4,10 +4,13 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 	IExecuteFunctions,
+	ILoadOptionsFunctions,
+	INodeListSearchResult,
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import {
 	FinTS4Client,
+	FinTS4ResponseError,
 	PinTanClient,
 	type Dialog,
 	type Request,
@@ -25,13 +28,23 @@ import {
 	AuthenticationError,
 	ResponseError,
 	HICAZ,
+	HICDB,
 	HIKAZ,
 	HIRMG,
 	HIRMS,
+	HISAL,
 	HISPA,
+	HIWPD,
 } from 'fints-lib/';
 import { HITAN } from 'fints-lib/dist/segments/hitan';
+import {
+	toAccountDetails,
+	toBalanceDetails,
+	toHoldingDetails,
+	toStandingOrderDetails,
+} from './accountData';
 import banks from './banks.json';
+import { createTransactionIds } from './transactionId';
 
 // Build dropdown options from banks.json for the UI
 const bankOptions = banks.map((b) => ({ name: b.displayName, value: b.value }));
@@ -52,6 +65,35 @@ const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 // Bank code (BLZ) must be exactly 8 digits
 const BLZ_PATTERN = /^\d{8}$/;
 
+// Return codes for a wrong PIN (9340, 9942) and a locked access (9910, 9930, 9931)
+const LOGIN_REJECTED_CODES = new Set(['9340', '9910', '9930', '9931', '9942']);
+
+// Logins the bank rejected, by execution. An AI agent or "Retry On Fail" would otherwise repeat
+// the login with the same wrong PIN until the bank locks the access.
+const rejectedLogins = new Set<string>();
+const MAX_REJECTED_LOGINS = 1000;
+
+// Parameters which decide where the PIN is sent to
+const CONNECTION_PARAMETERS = { bank: 'Select Bank', fintsUrl: 'FinTS Server URL' };
+const FROM_AI_PATTERN = /\$fromAI\s*\(/i;
+
+// Offered by earlier versions, although there is no server for them to connect to
+const UNAVAILABLE_BANKS = [
+	'BayernLB',
+	'DZ Bank',
+	'Helaba',
+	'KfW',
+	'NRW Bank',
+	'PSD Bank',
+	'Santander',
+	'Volksbanken',
+];
+
+type Operation = 'getStatements' | 'getAll' | 'getBalance' | 'getHoldings' | 'getStandingOrders';
+type OutputMode = 'account' | 'transaction';
+
+type ParameterReader = (name: string) => unknown;
+
 type BankConfiguration = { blz: string; fintsUrl: string };
 type FintsProtocol = '3.0' | '4.1' | 'auto';
 type ResolvedFintsProtocol = '3.0' | '4.1';
@@ -68,6 +110,7 @@ interface FireflyFields extends IDataObject {
 }
 
 interface TransactionSummary extends IDataObject {
+	id: string;
 	currency: string | null;
 	amount: number;
 	valueDate: string | Date;
@@ -86,11 +129,15 @@ interface AccountSummary extends IDataObject {
 	transactions: TransactionSummary[];
 }
 
+interface DateRange {
+	startDate: Date;
+	endDate: Date;
+}
+
 interface FintsRequestMetadata {
 	config: PinTanClientConfig;
 	bankCode: string;
-	startDate: Date;
-	endDate: Date;
+	dateRange?: DateRange;
 	protocol: FintsProtocol;
 }
 
@@ -101,41 +148,83 @@ interface ResolvedFintsRequestMetadata extends Omit<FintsRequestMetadata, 'proto
 type FintsCredentialData = { userId: string; pin: string };
 
 /**
+ * Builds the client configuration from the credentials and the parameters of the node.
+ * @param context - The execution context or the context of a list in the editor
+ * @param credentials - The credentials of the user
+ * @param readParameter - Reads the value of a node parameter
+ * @param itemIndex - The index of the current item, missing in the editor
+ */
+function buildClientConfig(
+	context: IExecuteFunctions | ILoadOptionsFunctions,
+	credentials: FintsCredentialData,
+	readParameter: ParameterReader,
+	itemIndex?: number,
+): PinTanClientConfig {
+	const { blz, fintsUrl } = resolveBankConfiguration(context, readParameter, itemIndex);
+	const fintsProductId = ((readParameter('fintsProductId') as string) || '').trim();
+	const tanMethodId = String(readParameter('tanMethod') || '').trim();
+	const tanMedium = String(readParameter('tanMedium') || '').trim();
+
+	return {
+		url: fintsUrl,
+		name: credentials.userId,
+		pin: credentials.pin,
+		blz,
+		...(fintsProductId !== '' ? { productId: fintsProductId } : {}),
+		...(tanMethodId !== '' ? { tanMethodId } : {}),
+		...(tanMedium !== '' ? { tanMedium } : {}),
+	};
+}
+
+/**
+ * Prevents that an AI agent chooses the server which receives the PIN, as the agent could be
+ * manipulated by the content it reads, e.g. by the text of a transaction.
+ */
+function assertConnectionNotSetByAi(context: IExecuteFunctions, itemIndex: number): void {
+	const node = context.getNode();
+	for (const [name, displayName] of Object.entries(CONNECTION_PARAMETERS)) {
+		const value = node.parameters?.[name];
+		if (typeof value === 'string' && FROM_AI_PATTERN.test(value)) {
+			throw new NodeOperationError(
+				node,
+				`"${displayName}" must not be set by the AI model, because your PIN is sent to this address. Enter a fixed value.`,
+				{ itemIndex },
+			);
+		}
+	}
+}
+
+/**
  * Builds the metadata required for a FinTS request, including client configuration and date range.
  * @param context - The execution context
  * @param itemIndex - The index of the current item being processed
+ * @param operation - The selected operation
  * @returns Promise resolving to the FinTS request metadata
  */
 async function buildFintsRequestMetadata(
 	context: IExecuteFunctions,
 	itemIndex: number,
+	operation: Operation,
 ): Promise<FintsRequestMetadata> {
+	assertConnectionNotSetByAi(context, itemIndex);
 	const credentials = await context.getCredentials<FintsCredentialData>('fintsApi', itemIndex);
-	const { blz, fintsUrl } = resolveBankConfiguration(context, itemIndex);
-	const fintsProductId = (
-		(context.getNodeParameter('fintsProductId', itemIndex) as string) || ''
-	).trim();
-	const protocolMode = context.getNodeParameter('fintsProtocol', itemIndex, '3.0') as FintsProtocol;
+	const config = buildClientConfig(
+		context,
+		credentials,
+		(name) => context.getNodeParameter(name, itemIndex, '', { extractValue: true }),
+		itemIndex,
+	);
 
-	const config: PinTanClientConfig = {
-		url: fintsUrl,
-		name: credentials.userId,
-		pin: credentials.pin,
-		blz,
-	};
-
-	if (fintsProductId !== '') {
-		config.productId = fintsProductId;
+	if (operation !== 'getStatements') {
+		// The other operations are only available with FinTS 3.0 and have no date range.
+		return { config, bankCode: config.blz, protocol: '3.0' };
 	}
-
-	const { startDate, endDate } = resolveDateRange(context, itemIndex);
 
 	return {
 		config,
-		bankCode: blz,
-		startDate,
-		endDate,
-		protocol: protocolMode,
+		bankCode: config.blz,
+		dateRange: resolveDateRange(context, itemIndex),
+		protocol: context.getNodeParameter('fintsProtocol', itemIndex, '3.0') as FintsProtocol,
 	};
 }
 
@@ -150,27 +239,28 @@ function createFinTS4ClientConfig(config: PinTanClientConfig): FinTS4ClientConfi
 		timeout: config.timeout,
 		maxRetries: config.maxRetries,
 		retryDelay: config.retryDelay,
-		preferredHbciVersion: '4.1',
 	};
 }
 
 /**
  * Resolves the bank configuration (BLZ and FinTS URL) from node parameters.
  * In expert mode, uses manually entered values. Otherwise, uses predefined bank settings.
- * @param context - The execution context
- * @param itemIndex - The index of the current item being processed
+ * @param context - The execution context or the context of a list in the editor
+ * @param readParameter - Reads the value of a node parameter
+ * @param itemIndex - The index of the current item, missing in the editor
  * @returns Bank configuration with BLZ and FinTS URL
  * @throws NodeOperationError if configuration is invalid or bank is not found
  */
 function resolveBankConfiguration(
-	context: IExecuteFunctions,
-	itemIndex: number,
+	context: IExecuteFunctions | ILoadOptionsFunctions,
+	readParameter: ParameterReader,
+	itemIndex?: number,
 ): BankConfiguration {
-	const expertMode = context.getNodeParameter('expertMode', itemIndex) === true;
+	const expertMode = readParameter('expertMode') === true;
 
 	if (expertMode) {
-		const blz = ((context.getNodeParameter('blz', itemIndex) as string) || '').trim();
-		const fintsUrl = ((context.getNodeParameter('fintsUrl', itemIndex) as string) || '').trim();
+		const blz = ((readParameter('blz') as string) || '').trim();
+		const fintsUrl = ((readParameter('fintsUrl') as string) || '').trim();
 
 		if (blz === '' || fintsUrl === '') {
 			throw new NodeOperationError(
@@ -200,8 +290,16 @@ function resolveBankConfiguration(
 		return { blz, fintsUrl };
 	}
 
-	const bank = context.getNodeParameter('bank', itemIndex) as string;
+	const bank = readParameter('bank') as string;
 	const configuration = bankMap[bank];
+
+	if (!configuration && UNAVAILABLE_BANKS.includes(bank)) {
+		throw new NodeOperationError(
+			context.getNode(),
+			`"${bank}" is no longer available, because the address stored for it did not work. Select your bank from the list, or enable expert mode and enter the bank code and the FinTS URL of your bank. See the README for the addresses of the Volksbanken.`,
+			{ itemIndex },
+		);
+	}
 
 	if (!configuration) {
 		throw new NodeOperationError(
@@ -222,7 +320,7 @@ function resolveBankConfiguration(
  * @returns Object containing validated start and end dates
  * @throws NodeOperationError if start date is after end date
  */
-function resolveDateRange(context: IExecuteFunctions, itemIndex: number) {
+function resolveDateRange(context: IExecuteFunctions, itemIndex: number): DateRange {
 	const startDateValue = (context.getNodeParameter('startDate', itemIndex) as string) || '';
 	const endDateValue = (context.getNodeParameter('endDate', itemIndex) as string) || '';
 
@@ -245,6 +343,16 @@ function resolveDateRange(context: IExecuteFunctions, itemIndex: number) {
 	}
 
 	return { startDate, endDate };
+}
+
+function describeDateRange(dateRange?: DateRange): string {
+	if (!dateRange) {
+		return 'No date range';
+	}
+	const [start, end] = [dateRange.startDate, dateRange.endDate].map(
+		(date) => date.toISOString().split('T')[0],
+	);
+	return `Date range: ${start} to ${end}`;
 }
 
 /**
@@ -280,18 +388,42 @@ function parseDateParameter(
  * tanProcess="2" or decoupledMaxStatusRequests defined means decoupled flow.
  */
 function hasDecoupledTanMethod(tanMethods: TanMethod[]): boolean {
-	return tanMethods.some(
-		(m) => m.decoupledMaxStatusRequests !== undefined || m.tanProcess === '2',
+	return tanMethods.some((m) => m.decoupledMaxStatusRequests !== undefined || m.tanProcess === '2');
+}
+
+function getReturnValues(response: Response) {
+	return [...response.findSegments(HIRMG), ...response.findSegments(HIRMS)].flatMap((segment) =>
+		Array.from(segment.returnValues.values()),
 	);
+}
+
+/** Whether the bank refused the login, e.g. because of a wrong PIN or a locked access. */
+function isLoginRejected(error: unknown): boolean {
+	if (error instanceof PinError || error instanceof AuthenticationError) {
+		return true;
+	}
+	const codes =
+		error instanceof ResponseError
+			? getReturnValues(error.response).map(({ code }) => code)
+			: error instanceof FinTS4ResponseError
+				? error.errors.map(({ code }) => code)
+				: [(error as { code?: unknown } | undefined)?.code];
+	return codes.some((code) => LOGIN_REJECTED_CODES.has(String(code)));
+}
+
+function rememberRejectedLogin(login: string): void {
+	rejectedLogins.add(login);
+	if (rejectedLogins.size > MAX_REJECTED_LOGINS) {
+		const [oldest] = rejectedLogins;
+		rejectedLogins.delete(oldest);
+	}
 }
 
 export function formatFinTSError(error: unknown): string {
 	if (error instanceof ResponseError) {
-		const response = error.response;
-		const returnValues = [
-			...response.findSegments(HIRMG).flatMap((segment) => Array.from(segment.returnValues.values())),
-			...response.findSegments(HIRMS).flatMap((segment) => Array.from(segment.returnValues.values())),
-		].map(({ code, message }) => `[${code}] ${message}`);
+		const returnValues = getReturnValues(error.response).map(
+			({ code, message }) => `[${code}] ${message}`,
+		);
 		if (returnValues.length > 0) {
 			return returnValues.join('; ');
 		}
@@ -334,8 +466,7 @@ async function initFinTs3Dialog(
 		if (error instanceof TanRequiredError) {
 			const isDecoupled =
 				error.isDecoupledTan() ||
-				(error.dialog?.tanMethods?.length > 0 &&
-					hasDecoupledTanMethod(error.dialog.tanMethods));
+				(error.dialog?.tanMethods?.length > 0 && hasDecoupledTanMethod(error.dialog.tanMethods));
 			if (isDecoupled) {
 				if (!error.isDecoupledTan()) {
 					error.decoupledTanState = DecoupledTanState.INITIATED;
@@ -372,9 +503,7 @@ async function initFinTs3Dialog(
 			`Decoupled TAN challenge in init response (code ${code}): "${challengeText}". Polling for app confirmation...`,
 		);
 		await dialog.handleDecoupledTan(hitan.transactionReference, challengeText, (status) => {
-			logCallback?.(
-				`Decoupled TAN status: ${status.state} (attempt ${status.statusRequestCount})`,
-			);
+			logCallback?.(`Decoupled TAN status: ${status.state} (attempt ${status.statusRequestCount})`);
 		});
 		logCallback?.('Decoupled TAN confirmed. Proceeding...');
 	}
@@ -391,13 +520,16 @@ function containsRequestResult(response: Response): boolean {
 		response.returnValues().has('3010') ||
 		response.findSegments(HISPA).length > 0 ||
 		response.findSegments(HIKAZ).length > 0 ||
-		response.findSegments(HICAZ).length > 0
+		response.findSegments(HICAZ).length > 0 ||
+		response.findSegments(HISAL).length > 0 ||
+		response.findSegments(HICDB).length > 0 ||
+		response.findSegments(HIWPD).length > 0
 	);
 }
 
 /**
  * Wraps an existing session dialog so that `send()` transparently handles a decoupled TAN
- * challenge (return code 0030 or 3955) for the accounts and statements requests.
+ * challenge (return code 0030 or 3955) for the requests following the login.
  *
  * The bank delivers the result of the original request together with the confirmation, so that
  * response is handed to fints-lib as the answer to the request. Sending the request again would
@@ -536,8 +668,15 @@ async function collectAccountSummaries(
 		);
 	}
 
-	const summaries: AccountSummary[] = [];
-	const failures: string[] = [];
+	const { dateRange } = metadata;
+	if (!dateRange) {
+		throw new NodeOperationError(
+			context.getNode(),
+			'Unexpected internal state: The date range is missing. Please report this as a bug.',
+			{ itemIndex },
+		);
+	}
+	const { startDate, endDate } = dateRange;
 
 	// Helper function to add debug logs only when debugLogs array is provided
 	const addDebugLog = (message: string): void => {
@@ -546,18 +685,23 @@ async function collectAccountSummaries(
 		}
 	};
 
-	for (const account of accounts) {
-		const accountId = account.iban || account.accountNumber || 'unknown';
-		const { startDate, endDate } = metadata;
-		try {
-			addDebugLog(`Fetching statements for account ${accountId}...`);
-			context.logger.info(`Fetching statements for account ${accountId}`);
-
+	return await collectForAccounts(
+		context,
+		itemIndex,
+		accounts,
+		'statements',
+		addDebugLog,
+		async (account) => {
+			const accountId = account.iban || account.accountNumber || 'unknown';
 			let statements: Statement[];
 			if (metadata.protocol === '4.1') {
 				statements = await client.statements(account, startDate, endDate);
 			} else {
 				const pinTanClient = client as PinTanClient;
+				const log = (message: string) => {
+					addDebugLog(message);
+					context.logger.info(message);
+				};
 				if (existingDialog) {
 					// Reuse the authenticated session dialog — avoids a new sync+init per account
 					// which would trigger a new push notification on banks like Sparda.
@@ -565,20 +709,14 @@ async function collectAccountSummaries(
 						account,
 						startDate,
 						endDate,
-						withDecoupledTan(existingDialog, (msg) => {
-							addDebugLog(msg);
-							context.logger.info(msg);
-						}),
+						withDecoupledTan(existingDialog, log),
 					);
 				} else {
 					statements = await executeWithDecoupledTan(
 						() => pinTanClient.statements(account, startDate, endDate),
 						(dialog) => pinTanClient.statements(account, startDate, endDate, dialog),
 						pinTanClient,
-						(msg) => {
-							addDebugLog(msg);
-							context.logger.info(msg);
-						},
+						log,
 					);
 				}
 			}
@@ -588,21 +726,52 @@ async function collectAccountSummaries(
 				metadata.bankCode,
 				includeFireflyFields,
 			);
-			summaries.push(summary);
 
 			const transactionCount = summary.transactions.length;
 			addDebugLog(`Found ${transactionCount} transaction(s) for account ${accountId}`);
 			context.logger.info(`Found ${transactionCount} transaction(s) for account ${accountId}`);
+			return [summary];
+		},
+	);
+}
+
+/**
+ * Fetches data for each account. The failure of an account is logged and does not stop the
+ * others, but the operation fails if no account could be read at all.
+ * @param context - The execution context
+ * @param itemIndex - Index of the input item being processed, used to attribute errors
+ * @param accounts - Array of SEPA accounts to process
+ * @param subject - What is fetched, used in messages
+ * @param addDebugLog - Adds a message to the debug logs
+ * @param fetch - Fetches the data of a single account
+ * @returns Promise resolving to the data of all accounts
+ */
+async function collectForAccounts<T>(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	accounts: SEPAAccount[],
+	subject: string,
+	addDebugLog: (message: string) => void,
+	fetch: (account: SEPAAccount) => Promise<T[]>,
+): Promise<T[]> {
+	const results: T[] = [];
+	const failures: string[] = [];
+
+	for (const account of accounts) {
+		const accountId = account.iban || account.accountNumber || 'unknown';
+		try {
+			addDebugLog(`Fetching ${subject} for account ${accountId}...`);
+			context.logger.info(`Fetching ${subject} for account ${accountId}`);
+			results.push(...(await fetch(account)));
 		} catch (error) {
-			const message = formatFinTSError(error);
-			const errorMsg = `Failed to fetch statements for account ${accountId}: ${message}`;
+			const errorMsg = `Failed to fetch ${subject} for account ${accountId}: ${formatFinTSError(error)}`;
 			failures.push(errorMsg);
 			context.logger.warn(errorMsg);
 			addDebugLog(`⚠️ ${errorMsg}`);
 		}
 	}
 
-	if (summaries.length === 0 && failures.length > 0) {
+	if (failures.length > 0 && failures.length === accounts.length) {
 		throw new NodeOperationError(
 			context.getNode(),
 			`No account data could be retrieved. All accounts may have failed.\n\n${failures.join('\n')}`,
@@ -610,7 +779,133 @@ async function collectAccountSummaries(
 		);
 	}
 
-	return summaries;
+	return results;
+}
+
+/**
+ * Fetches the data of all operations except for the statements, using the session dialog.
+ */
+async function collectAccountData(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	operation: Exclude<Operation, 'getStatements'>,
+	client: PinTanClient,
+	accounts: SEPAAccount[],
+	bankCode: string,
+	dialog: Dialog,
+	addDebugLog: (message: string) => void,
+): Promise<IDataObject[]> {
+	if (operation === 'getAll') {
+		return accounts.map((account) => toAccountDetails(account, bankCode));
+	}
+
+	const session = withDecoupledTan(dialog, (message) => {
+		addDebugLog(message);
+		context.logger.info(message);
+	});
+
+	if (operation === 'getBalance') {
+		return await collectForAccounts(
+			context,
+			itemIndex,
+			accounts,
+			'balance',
+			addDebugLog,
+			async (account) => [toBalanceDetails(await client.balance(account, session), bankCode)],
+		);
+	}
+
+	if (operation === 'getHoldings') {
+		return await collectForAccounts(
+			context,
+			itemIndex,
+			accounts,
+			'holdings',
+			addDebugLog,
+			async (account) =>
+				(await client.holdings(account, session)).map((holding) =>
+					toHoldingDetails(account, holding, bankCode),
+				),
+		);
+	}
+
+	if (!dialog.supportsStandingOrders) {
+		throw new NodeOperationError(
+			context.getNode(),
+			'Standing orders are not supported by this bank.',
+			{ itemIndex },
+		);
+	}
+	return await collectForAccounts(
+		context,
+		itemIndex,
+		accounts,
+		'standing orders',
+		addDebugLog,
+		async (account) =>
+			(await client.standingOrders(account, session)).map((standingOrder) =>
+				toStandingOrderDetails(account, standingOrder, bankCode),
+			),
+	);
+}
+
+/**
+ * Turns account summaries into one entry per transaction.
+ */
+function toTransactionItems(summaries: AccountSummary[]): IDataObject[] {
+	return summaries.flatMap(({ account, bank, transactions }) =>
+		transactions.map(({ id, ...transaction }) => ({ id, account, bank, ...transaction })),
+	);
+}
+
+/**
+ * Creates a client for the lists in the editor, which only support FinTS 3.0.
+ */
+async function createEditorClient(
+	context: ILoadOptionsFunctions,
+	ignoredParameters: string[],
+): Promise<PinTanClient> {
+	const credentials = await context.getCredentials<FintsCredentialData>('fintsApi');
+	return new PinTanClient(
+		buildClientConfig(context, credentials, (name) =>
+			ignoredParameters.includes(name)
+				? ''
+				: context.getCurrentNodeParameter(name, { extractValue: true }),
+		),
+	);
+}
+
+/**
+ * Filters the entries of a list in the editor by the search term.
+ */
+function toSearchResult(
+	results: INodeListSearchResult['results'],
+	filter?: string,
+): INodeListSearchResult {
+	const term = (filter ?? '').trim().toLowerCase();
+	return {
+		results: results.filter(
+			({ name, value }) =>
+				name.toLowerCase().includes(term) || String(value).toLowerCase().includes(term),
+		),
+	};
+}
+
+/**
+ * Finds the closing balance with the latest date. Banks do not agree on the order of the
+ * statements. For several statements of the same day the last one is used.
+ */
+function findLatestClosingBalance(
+	statements: Statement[],
+): Statement['closingBalance'] | undefined {
+	return statements
+		.map((statement) => statement.closingBalance)
+		.filter((balance) => balance !== undefined && balance !== null)
+		.reduce<Statement['closingBalance'] | undefined>(
+			(latest, balance) =>
+				!latest || (balance.date ?? '') >= (latest.date ?? '') ? balance : latest,
+			undefined,
+		);
 }
 
 /**
@@ -627,9 +922,7 @@ function toAccountSummary(
 	bankCode: string,
 	includeFireflyFields: boolean,
 ): AccountSummary {
-	// Use the most recent statement for balance information
-	const latest = statements[0];
-	const closingBalance = latest?.closingBalance;
+	const closingBalance = findLatestClosingBalance(statements);
 	// The value itself is unsigned, only the debit/credit mark indicates an overdrawn account.
 	const balance = closingBalance
 		? closingBalance.isCredit || closingBalance.value === 0
@@ -638,9 +931,12 @@ function toAccountSummary(
 		: null;
 	const currency = closingBalance?.currency ?? null;
 	const accountIdentifier = account.iban || account.accountNumber || null;
-	const transactions = latest
-		? mapTransactions(latest.transactions, accountIdentifier, includeFireflyFields)
-		: [];
+	// Many banks send one statement per booking day, so the transactions of all of them are needed.
+	const transactions = mapTransactions(
+		statements.flatMap((statement) => statement.transactions),
+		accountIdentifier,
+		includeFireflyFields,
+	);
 
 	return {
 		account: accountIdentifier,
@@ -664,18 +960,21 @@ function mapTransactions(
 	accountIdentifier: string | null,
 	includeFireflyFields: boolean,
 ): TransactionSummary[] {
-	return transactions.map((transaction) => {
+	const ids = createTransactionIds(accountIdentifier, transactions);
+
+	return transactions.map((transaction, index) => {
 		const text = resolveTransactionText(transaction.descriptionStructured);
 		const structured = transaction.descriptionStructured;
 
 		const result: TransactionSummary = {
+			id: ids[index],
 			currency: transaction.currency ?? null,
 			amount: transaction.isCredit ? transaction.amount : -transaction.amount,
 			valueDate: transaction.valueDate,
 			text,
 			reference: transaction.bankReference,
 			isCredit: transaction.isCredit,
-			isExpense: transaction.isExpense,
+			isExpense: !transaction.isCredit,
 		};
 
 		// Only include Firefly III fields if requested
@@ -756,13 +1055,15 @@ export class FintsNode implements INodeType {
 		defaults: {
 			name: 'FinTS Account Balance',
 		},
-		description: 'Retrieves the account balance for all accounts via FinTS/HBCI',
+		description:
+			'Reads balances, transactions, holdings and standing orders of German bank accounts via FinTS/HBCI',
 		displayName: 'FinTS Account Balance',
 		icon: 'file:fintsNodeLogo.svg',
 		group: ['transform'],
 		inputs: [NodeConnectionTypes.Main],
 		name: 'fintsNode',
 		outputs: [NodeConnectionTypes.Main],
+		usableAsTool: true,
 		properties: [
 			{
 				displayName: 'Resource',
@@ -790,9 +1091,34 @@ export class FintsNode implements INodeType {
 				},
 				options: [
 					{
+						name: 'Get Balance',
+						value: 'getBalance',
+						action: 'Get the balance of bank accounts',
+						description:
+							'Retrieve the booked, pending and available balance of the accounts without transactions',
+					},
+					{
+						name: 'Get Holdings',
+						value: 'getHoldings',
+						action: 'Get the holdings of custody accounts',
+						description: 'Retrieve the securities of the custody accounts',
+					},
+					{
+						name: 'Get Many',
+						value: 'getAll',
+						action: 'Get many bank accounts',
+						description: 'Retrieve the list of accounts without balances and transactions',
+					},
+					{
+						name: 'Get Standing Orders',
+						value: 'getStandingOrders',
+						action: 'Get the standing orders of bank accounts',
+						description: 'Retrieve the standing orders of the accounts',
+					},
+					{
 						name: 'Get Statements',
 						value: 'getStatements',
-						action: 'Get statements',
+						action: 'Get the balance and transactions of bank accounts',
 						description:
 							'Retrieve balances and recent transactions for the connected FinTS accounts',
 					},
@@ -836,7 +1162,6 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
 						expertMode: [false],
 					},
 				},
@@ -849,7 +1174,6 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
 					},
 				},
 			},
@@ -861,7 +1185,6 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
 						expertMode: [true],
 					},
 				},
@@ -874,7 +1197,6 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
 						expertMode: [true],
 					},
 				},
@@ -889,7 +1211,6 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
 					},
 				},
 			},
@@ -912,6 +1233,32 @@ export class FintsNode implements INodeType {
 				type: 'dateTime',
 				default: '',
 				description: 'Fetch statements up to this date. Defaults to today.',
+				displayOptions: {
+					show: {
+						resource: ['account'],
+						operation: ['getStatements'],
+					},
+				},
+			},
+			{
+				displayName: 'Output',
+				name: 'outputMode',
+				type: 'options',
+				default: 'account',
+				description: 'Whether to return the transactions grouped by account or individually',
+				options: [
+					{
+						name: 'One Item per Account',
+						value: 'account',
+						description: 'Balance of the account with a list of its transactions',
+					},
+					{
+						name: 'One Item per Transaction',
+						value: 'transaction',
+						description:
+							'Each transaction individually, with an ID to recognize it in later executions. The balance is not included.',
+					},
+				],
 				displayOptions: {
 					show: {
 						resource: ['account'],
@@ -943,7 +1290,6 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
 					},
 				},
 			},
@@ -956,7 +1302,66 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
+					},
+				},
+			},
+			{
+				displayName: 'TAN Method',
+				name: 'tanMethod',
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+				description:
+					'The TAN method to use with FinTS 3.0. Leave empty to use the first one allowed by the bank. Opening the list logs in to the bank with your credentials.',
+				modes: [
+					{
+						displayName: 'From List',
+						name: 'list',
+						type: 'list',
+						typeOptions: {
+							searchListMethod: 'searchTanMethods',
+							searchable: true,
+						},
+					},
+					{
+						displayName: 'By ID',
+						name: 'id',
+						type: 'string',
+						placeholder: 'e.g. 946',
+					},
+				],
+				displayOptions: {
+					show: {
+						resource: ['account'],
+					},
+				},
+			},
+			{
+				displayName: 'TAN Medium',
+				name: 'tanMedium',
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+				description:
+					'The device to use with FinTS 3.0, if the bank requires its name. Select the TAN method first. Opening the list logs in to the bank with your credentials.',
+				modes: [
+					{
+						displayName: 'From List',
+						name: 'list',
+						type: 'list',
+						typeOptions: {
+							searchListMethod: 'searchTanMedia',
+							searchable: true,
+						},
+					},
+					{
+						displayName: 'By Name',
+						name: 'id',
+						type: 'string',
+						placeholder: 'e.g. My Phone',
+					},
+				],
+				displayOptions: {
+					show: {
+						resource: ['account'],
 					},
 				},
 			},
@@ -976,12 +1381,62 @@ export class FintsNode implements INodeType {
 				displayOptions: {
 					show: {
 						resource: ['account'],
-						operation: ['getStatements'],
 					},
 				},
 			},
 		],
 		version: 1,
+	};
+
+	methods = {
+		listSearch: {
+			async searchTanMethods(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+			): Promise<INodeListSearchResult> {
+				try {
+					// The current selection must not matter, as it may not be available any more.
+					const client = await createEditorClient(this, ['tanMethod', 'tanMedium']);
+					const tanMethods = await client.tanMethods();
+					return toSearchResult(
+						tanMethods.map(({ name, securityFunction }) => ({
+							name: `${name || 'Unnamed'} (${securityFunction})`,
+							value: securityFunction ?? '',
+						})),
+						filter,
+					);
+				} catch (error) {
+					if (error instanceof NodeOperationError) throw error;
+					throw new NodeOperationError(
+						this.getNode(),
+						`The TAN methods could not be loaded: ${formatFinTSError(error)}`,
+					);
+				}
+			},
+
+			async searchTanMedia(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+			): Promise<INodeListSearchResult> {
+				try {
+					const client = await createEditorClient(this, ['tanMedium']);
+					const tanMedia = await client.tanMedia();
+					return toSearchResult(
+						tanMedia.flatMap(({ name, phoneNumber }) =>
+							name ? [{ name: phoneNumber ? `${name} (${phoneNumber})` : name, value: name }] : [],
+						),
+						filter,
+					);
+				} catch (error) {
+					if (error instanceof NodeOperationError) throw error;
+					throw new NodeOperationError(
+						this.getNode(),
+						`The TAN media could not be loaded: ${formatFinTSError(error)}`,
+						{ description: 'You can enter the name of the device manually instead.' },
+					);
+				}
+			},
+		},
 	};
 
 	async execute(this: IExecuteFunctions) {
@@ -996,6 +1451,7 @@ export class FintsNode implements INodeType {
 			// triggering a new push notification per request (e.g. Sparda Bank). Declared outside
 			// the try block so it can be ended in the finally clause even when an error occurs.
 			let sessionDialog: Dialog | undefined;
+			let login: string | undefined;
 
 			// Helper function to add debug logs only when debug mode is enabled
 			const addDebugLog = (message: string): void => {
@@ -1010,9 +1466,24 @@ export class FintsNode implements INodeType {
 
 				// Build request metadata
 				addDebugLog('Building request metadata...');
-				const metadata = await buildFintsRequestMetadata(this, itemIndex);
+				const operation = (this.getNodeParameter('operation', itemIndex, 'getStatements') ||
+					'getStatements') as Operation;
+				const metadata = await buildFintsRequestMetadata(this, itemIndex, operation);
+				const executionId = this.getExecutionId();
+				if (executionId) {
+					login = [executionId, metadata.bankCode, metadata.config.name].join('|');
+					if (rejectedLogins.has(login)) {
+						throw new NodeOperationError(
+							this.getNode(),
+							'The bank already rejected the login in this execution. It was not repeated, because the bank may lock your access after several attempts. Do not try again, but check the FinTS credentials.',
+							{ itemIndex },
+						);
+					}
+				}
 				const includeFireflyFields =
-					(this.getNodeParameter('includeFireflyFields', itemIndex) as boolean) || false;
+					(this.getNodeParameter('includeFireflyFields', itemIndex, false) as boolean) || false;
+				const outputMode = (this.getNodeParameter('outputMode', itemIndex, 'account') ||
+					'account') as OutputMode;
 				const tanWaitTimeoutRaw =
 					(this.getNodeParameter('tanWaitTimeout', itemIndex, 300) as number) ?? 300;
 				if (!Number.isFinite(tanWaitTimeoutRaw) || tanWaitTimeoutRaw <= 0) {
@@ -1030,10 +1501,10 @@ export class FintsNode implements INodeType {
 				};
 
 				addDebugLog(
-					`Configuration: Protocol ${metadata.protocol}, Bank code ${metadata.bankCode}, Date range: ${metadata.startDate.toISOString().split('T')[0]} to ${metadata.endDate.toISOString().split('T')[0]}`,
+					`Configuration: Protocol ${metadata.protocol}, Bank code ${metadata.bankCode}, ${describeDateRange(metadata.dateRange)}`,
 				);
 				this.logger.info(
-					`FinTS request metadata: Protocol ${metadata.protocol} (${metadata.protocol === 'auto' ? 'will probe 4.1 then fall back to 3.0' : 'fixed'}), Bank code ${metadata.bankCode}, Date range: ${metadata.startDate.toISOString()} to ${metadata.endDate.toISOString()}`,
+					`FinTS request metadata: Protocol ${metadata.protocol} (${metadata.protocol === 'auto' ? 'will probe 4.1 then fall back to 3.0' : 'fixed'}), Bank code ${metadata.bankCode}, ${describeDateRange(metadata.dateRange)}`,
 				);
 
 				// Resolve the protocol: 'auto' probes for FinTS 4.1 first and falls back to 3.0.
@@ -1164,30 +1635,42 @@ export class FintsNode implements INodeType {
 					this.logger.warn(msg);
 					throw new NodeOperationError(this.getNode(), msg, { itemIndex });
 				}
-				// Collect account summaries, passing the session dialog for FinTS 3.0 so that
-				// statement fetches reuse the same authenticated session (no re-init per account).
-				const summaries = await collectAccountSummaries(
-					this,
-					itemIndex,
-					client,
-					filteredAccounts,
-					resolvedMetadata,
-					includeFireflyFields,
-					debugMode ? debugLogs : undefined,
-					sessionDialog,
-				);
-
-				if (summaries.length === 0) {
-					const warnMsg = 'No account data could be retrieved. All accounts may have failed.';
-					addDebugLog(`⚠️ ${warnMsg}`);
-					this.logger.warn(warnMsg);
-				} else {
+				let results: IDataObject[];
+				if (operation === 'getStatements') {
+					// Collect account summaries, passing the session dialog for FinTS 3.0 so that
+					// statement fetches reuse the same authenticated session (no re-init per account).
+					const summaries = await collectAccountSummaries(
+						this,
+						itemIndex,
+						client,
+						filteredAccounts,
+						resolvedMetadata,
+						includeFireflyFields,
+						debugMode ? debugLogs : undefined,
+						sessionDialog,
+					);
 					addDebugLog(`Successfully retrieved data for ${summaries.length} account(s)`);
 					this.logger.info(`Successfully retrieved data for ${summaries.length} account(s)`);
+					results = outputMode === 'transaction' ? toTransactionItems(summaries) : summaries;
+				} else {
+					results = await collectAccountData(
+						this,
+						itemIndex,
+						operation,
+						client as PinTanClient,
+						filteredAccounts,
+						metadata.bankCode,
+						sessionDialog as Dialog,
+						addDebugLog,
+					);
+					addDebugLog(`Successfully retrieved ${results.length} result(s)`);
+					this.logger.info(`Successfully retrieved ${results.length} result(s)`);
 				}
 
 				// Prepare output items
-				const outputItems = this.helpers.returnJsonArray(summaries);
+				const outputItems = this.helpers
+					.returnJsonArray(results)
+					.map((item) => ({ ...item, pairedItem: { item: itemIndex } }));
 
 				// Attach debug logs if debug mode is enabled
 				if (debugMode) {
@@ -1200,6 +1683,10 @@ export class FintsNode implements INodeType {
 
 				returnData.push(...outputItems);
 			} catch (error) {
+				if (login && isLoginRejected(error)) {
+					rememberRejectedLogin(login);
+				}
+
 				if (error instanceof NodeOperationError) {
 					// Already a well-formatted error, just add debug logs if available
 					if (debugMode && debugLogs.length > 0) {
@@ -1257,6 +1744,11 @@ export class FintsNode implements INodeType {
 					});
 				}
 			}
+		}
+
+		// An AI agent would otherwise receive an empty text and could mistake it for a failure.
+		if (returnData.length === 0 && this.getNode().type?.endsWith('Tool')) {
+			return [[{ json: { message: 'No entries found' }, pairedItem: { item: 0 } }]];
 		}
 
 		return [returnData];

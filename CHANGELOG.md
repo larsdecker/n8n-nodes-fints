@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-29
+
+Contains the changes prepared as 0.19.0, which was not published.
+
+### Added
+
+- **New operations:** Get Many (accounts), Get Balance, Get Holdings and Get Standing Orders. They use FinTS 3.0.
+- **One item per transaction:** the new option "Output" of Get Statements returns each transaction as an item of its own.
+- **ID for transactions:** each transaction has an `id`, which stays the same in later executions and can be used to detect duplicates.
+- **TAN method and TAN medium** can be selected. The available ones are loaded from the bank when the list is opened.
+- **AI agents:** the node can be connected to an AI Agent as a tool. It only offers operations that read. The model cannot choose the bank or the server address, as the PIN is sent there.
+- All branches of the Sparda and PSD banks can be selected.
+
+### Changed
+
+- Items are now linked to the input item they belong to.
+- After the bank rejected a login, e.g. because of a wrong PIN, it is not repeated in the same execution, as the bank may lock the access after several attempts.
+- A transaction that cannot be read causes an error for its account. Previously it was returned with an amount of zero.
+- FinTS 4.1 (experimental) was rebuilt according to the specification, but has not been tested with a real bank. "Auto-Detect" may therefore now use 4.1 where it used 3.0 before. If this causes problems, select FinTS 3.0.
+
+### Fixed
+
+- **Transactions of all statements are returned.** Many banks, e.g. Volksbanken, send one statement per booking day. Previously only the transactions of the first one were returned, so workflows may now receive more transactions than before.
+- The balance is taken from the statement with the latest date instead of the first one.
+- **Reversals have the correct sign.** A reversed credit is now negative and a reversed debit positive. Previously it was the other way round.
+- `isExpense` is the opposite of `isCredit` with FinTS 3.0 as well. Previously it was also `true` for most incoming payments.
+- `reference` contains the bank reference in more cases. Previously it was empty unless the reference had 16 characters.
+- CAMT statements contain all booking days, and a broken document causes an error instead of looking like an empty account.
+- The name of the TAN method is no longer sent as the name of the TAN medium, which some banks rejected.
+- The addresses of DKB, Postbank, Consorsbank, HypoVereinsbank, apoBank, Targobank, LBBW, Landesbank Berlin (Berliner Sparkasse), Nord/LB, Deutsche Bank and Sparda-Bank West. Most of them did not exist.
+
+### Removed
+
+- BayernLB, DZ Bank, Helaba, KfW, NRW Bank, Santander, "PSD Bank" and "Volksbanken" can no longer be selected. Their addresses did not work. The PSD banks are listed individually, for Volksbanken see the README.
+
+### Security
+
+- Redirects of the bank server are no longer followed, as the PIN could be sent to a different address. If a redirect occurs, the error names the new address. Check it and update the FinTS server URL.
+
+### Dependencies
+
+- Bumped `fints-lib` from 0.15.0 → 0.18.0, which needs fewer packages. See the fints-lib release notes for [0.16.0](https://github.com/larsdecker/fints/releases/tag/v.0.16.0), [0.17.0](https://github.com/larsdecker/fints/releases/tag/v.0.17.0) and [0.18.0](https://github.com/larsdecker/fints/releases/tag/v.0.18.0).
+
+---
+
 ## [0.18.0] - 2026-12-27
 
 ### Breaking changes

@@ -24,6 +24,7 @@ const parameters = {
 function createContext(itemCount) {
 	const noop = () => {};
 	return {
+		getExecutionId: () => 'test-execution',
 		getInputData: () => Array.from({ length: itemCount }, () => ({ json: {} })),
 		getNodeParameter: (name) => parameters[name],
 		getCredentials: async () => ({ userId: 'test-user', pin: 'test-pin' }),

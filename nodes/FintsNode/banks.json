@@ -1,9 +1,15 @@
 [
 	{
-		"value": "BayernLB",
-		"displayName": "BayernLB",
-		"blz": "70050000",
-		"fintsUrl": "https://fints.bayernlb.de/fints"
+		"value": "Landesbank Berlin",
+		"displayName": "Berliner Sparkasse (Landesbank Berlin)",
+		"blz": "10050000",
+		"fintsUrl": "https://banking-be3.s-fints-pt-be.de/fints30"
+	},
+	{
+		"value": "LBBW",
+		"displayName": "BW-Bank (LBBW)",
+		"blz": "60050101",
+		"fintsUrl": "https://banking-li4.s-fints-pt-li.de/fints30"
 	},
 	{
 		"value": "Comdirect",
@@ -21,114 +27,246 @@
 		"value": "Consorsbank",
 		"displayName": "Consorsbank",
 		"blz": "76030080",
-		"fintsUrl": "https://fints.consorsbank.de/fints"
+		"fintsUrl": "https://brokerage-hbci.consorsbank.de/hbci"
 	},
 	{
 		"value": "Apobank",
 		"displayName": "Deutsche Apotheker- Und Ärztebank",
 		"blz": "30060601",
-		"fintsUrl": "https://fints.apobank.de/fints"
+		"fintsUrl": "https://fints.apobank.de/FinTs30PinTanHttpGate"
 	},
 	{
 		"value": "Deutsche Bank",
 		"displayName": "Deutsche Bank",
 		"blz": "50070010",
-		"fintsUrl": "https://fints.deutsche-bank.de/fints"
+		"fintsUrl": "https://fints.deutsche-bank.de/"
 	},
 	{
 		"value": "DKB",
 		"displayName": "DKB",
 		"blz": "12030000",
-		"fintsUrl": "https://banking-dkb.s-fints-pt-dkb.de/fints30"
-	},
-	{
-		"value": "DZ Bank",
-		"displayName": "DZ Bank",
-		"blz": "50060400",
-		"fintsUrl": "https://fints.dzbank.de/fints"
-	},
-	{
-		"value": "Helaba",
-		"displayName": "Helaba",
-		"blz": "50050200",
-		"fintsUrl": "https://fints.helaba.de/fints"
+		"fintsUrl": "https://fints.dkb.de/fints"
 	},
 	{
 		"value": "HypoVereinsbank",
 		"displayName": "HypoVereinsbank",
 		"blz": "70020270",
-		"fintsUrl": "https://fints.hypovereinsbank.de/fints"
+		"fintsUrl": "https://hbci-01.hypovereinsbank.de/bank/hbci"
 	},
 	{
 		"value": "ING",
 		"displayName": "ING",
 		"blz": "50010517",
-		"fintsUrl": "https://fints.ing.de/fints"
-	},
-	{
-		"value": "KfW",
-		"displayName": "KfW",
-		"blz": "50020400",
-		"fintsUrl": "https://fints.kfw.de/fints"
-	},
-	{
-		"value": "Landesbank Berlin",
-		"displayName": "Landesbank Berlin",
-		"blz": "10050000",
-		"fintsUrl": "https://fints.lbb.de/fints"
-	},
-	{
-		"value": "LBBW",
-		"displayName": "LBBW",
-		"blz": "60050101",
-		"fintsUrl": "https://fints.lbbw.de/fints"
+		"fintsUrl": "https://fints.ing.de/fints/"
 	},
 	{
 		"value": "NordLB",
-		"displayName": "NordLB",
+		"displayName": "Nord/LB Hannover",
 		"blz": "25050000",
-		"fintsUrl": "https://fints.nordlb.de/fints"
-	},
-	{
-		"value": "NRW Bank",
-		"displayName": "NRW Bank",
-		"blz": "37050000",
-		"fintsUrl": "https://fints.nrwbank.de/fints"
+		"fintsUrl": "https://banking-li1.s-fints-pt-li.de/fints30"
 	},
 	{
 		"value": "Postbank",
 		"displayName": "Postbank",
 		"blz": "10010010",
-		"fintsUrl": "https://fints.postbank.de/fints"
+		"fintsUrl": "https://hbci.postbank.de/banking/hbci.do"
 	},
 	{
-		"value": "PSD Bank",
-		"displayName": "PSD Bank",
-		"blz": "76060055",
-		"fintsUrl": "https://fints.psd.de/fints"
+		"value": "10090900",
+		"displayName": "PSD Bank Berlin-Brandenburg",
+		"blz": "10090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
 	},
 	{
-		"value": "Santander",
-		"displayName": "Santander",
-		"blz": "50033300",
-		"fintsUrl": "https://fints.santander.de/fints"
+		"value": "27090900",
+		"displayName": "PSD Bank Braunschweig",
+		"blz": "27090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "25090900",
+		"displayName": "PSD Bank Hannover",
+		"blz": "25090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "50090900",
+		"displayName": "PSD Bank Hessen-Thüringen (Eschborn)",
+		"blz": "50090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "66090900",
+		"displayName": "PSD Bank Karlsruhe-Neustadt",
+		"blz": "66090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "21090900",
+		"displayName": "PSD Bank Kiel",
+		"blz": "21090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "57090900",
+		"displayName": "PSD Bank Koblenz",
+		"blz": "57090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "72090900",
+		"displayName": "PSD Bank München (Augsburg)",
+		"blz": "72090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "29090900",
+		"displayName": "PSD Bank Nord (Bremen)",
+		"blz": "29090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "20090900",
+		"displayName": "PSD Bank Nord (Hamburg)",
+		"blz": "20090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "76090900",
+		"displayName": "PSD Bank Nürnberg",
+		"blz": "76090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "30060992",
+		"displayName": "PSD Bank Rhein-Ruhr (Düsseldorf)",
+		"blz": "30060992",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "68090900",
+		"displayName": "PSD Bank RheinNeckarSaar (Freiburg)",
+		"blz": "68090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "59090900",
+		"displayName": "PSD Bank RheinNeckarSaar (Saarbrücken)",
+		"blz": "59090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "60090900",
+		"displayName": "PSD Bank RheinNeckarSaar (Stuttgart)",
+		"blz": "60090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "58590900",
+		"displayName": "PSD Bank Trier",
+		"blz": "58590900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "37060993",
+		"displayName": "PSD Bank West (Köln)",
+		"blz": "37060993",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "40090900",
+		"displayName": "PSD Bank Westfalen-Lippe (Münster)",
+		"blz": "40090900",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "72090500",
+		"displayName": "Sparda-Bank Augsburg",
+		"blz": "72090500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "60090800",
+		"displayName": "Sparda-Bank Baden-Württemberg (Stuttgart)",
+		"blz": "60090800",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "12096597",
+		"displayName": "Sparda-Bank Berlin",
+		"blz": "12096597",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "20690500",
+		"displayName": "Sparda-Bank Hamburg",
+		"blz": "20690500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "25090500",
+		"displayName": "Sparda-Bank Hannover",
+		"blz": "25090500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "50090500",
+		"displayName": "Sparda-Bank Hessen (Frankfurt)",
+		"blz": "50090500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "70090500",
+		"displayName": "Sparda-Bank München",
+		"blz": "70090500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "40060560",
+		"displayName": "Sparda-Bank Münster",
+		"blz": "40060560",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "76090500",
+		"displayName": "Sparda-Bank Nürnberg",
+		"blz": "76090500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "75090500",
+		"displayName": "Sparda-Bank Ostbayern (Regensburg)",
+		"blz": "75090500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "55090500",
+		"displayName": "Sparda-Bank Südwest (Mainz)",
+		"blz": "55090500",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
 	},
 	{
 		"value": "Sparda Bank",
-		"displayName": "Sparda Bank",
+		"displayName": "Sparda-Bank West",
 		"blz": "37060590",
-		"fintsUrl": "https://fints.sparda-west.de/fints"
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "36060591",
+		"displayName": "Sparda-Bank West (Düsseldorf)",
+		"blz": "36060591",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
+	},
+	{
+		"value": "33060592",
+		"displayName": "Sparda-Bank West (Wuppertal)",
+		"blz": "33060592",
+		"fintsUrl": "https://fints2.atruvia.de/cgi-bin/hbciservlet"
 	},
 	{
 		"value": "Targobank",
 		"displayName": "Targobank",
 		"blz": "30020900",
-		"fintsUrl": "https://fints.targobank.de/fints"
-	},
-	{
-		"value": "Volksbanken",
-		"displayName": "Volksbanken",
-		"blz": "76090000",
-		"fintsUrl": "https://fints.vr.de/fints"
+		"fintsUrl": "https://fints.targobank.de/travicretail_fints30pintanbroker/FinTs30PinTanHttpGate"
 	}
 ]
